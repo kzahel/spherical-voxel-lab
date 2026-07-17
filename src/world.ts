@@ -92,20 +92,28 @@ export function canonicalFace(direction: Vector3): number {
   return best;
 }
 
-export function terrainAt(direction: Vector3): TerrainSample {
+export function terrainAt(direction: Vector3, radius = 18): TerrainSample {
   const q = direction;
-  const signal =
+  const macro =
     0.78 * Math.sin(3.1 * q.x + 1.7 * q.z) +
     0.52 * Math.cos(4.3 * q.y - 2.2 * q.x) +
     0.28 * Math.sin(9 * (q.x * q.z + q.y));
+  const physical =
+    0.92 * Math.sin(radius * (0.013 * q.x + 0.19 * q.y + 0.07 * q.z)) +
+    0.68 * Math.cos(radius * (-0.011 * q.x + 0.05 * q.y + 0.27 * q.z)) +
+    0.42 * Math.sin(radius * (0.009 * q.x + 0.51 * q.y + 0.47 * q.z));
+  const ridge = Math.abs(Math.sin(radius * (0.005 * q.x + 0.11 * q.y - 0.14 * q.z)));
+  const moisture = macro + physical * 0.18;
   const latitude = Math.abs(q.z);
+  const height = moisture < -0.62
+    ? 1
+    : Math.max(2, Math.min(8, 2 + Math.round(1.25 * macro + 1.05 * physical + 1.7 * ridge)));
   let material: TerrainSample["material"];
-  if (latitude > 0.82) material = "snow";
-  else if (signal < -0.55) material = "water";
-  else if (signal < -0.2) material = "sand";
-  else if (signal > 0.8) material = "rock";
+  if (moisture < -0.62) material = "water";
+  else if (moisture < -0.34) material = "sand";
+  else if (latitude > 0.82 || (latitude > 0.48 && height >= 7)) material = "snow";
+  else if (height >= 6 || (ridge > 0.86 && height >= 5)) material = "rock";
   else material = "grass";
-  const height = material === "water" ? 1 : Math.max(1, Math.min(4, 2 + Math.round(signal)));
   return { height, material, color: MATERIAL_COLORS[material].clone() };
 }
 

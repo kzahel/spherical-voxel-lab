@@ -107,6 +107,26 @@ test("supports immersive continuous first-person movement", async ({ page }) => 
   expect(initialDirection[1]!).toBeGreaterThan(-0.4);
   expect(initialDirection[2]!).toBeGreaterThan(0.85);
 
+  await expect(page.locator("#first-person-zones")).toContainText("cyan exact ≤4");
+  await page.getByRole("button", { name: "Increase first person view distance" }).click();
+  await expect(page.locator("#first-person-view-distance")).toHaveText("10");
+  await expect(page.locator("#first-person-zones")).toContainText("white view ≤10 · purple halo ≤14");
+
+  const terrainText = (await page.locator("#first-person-terrain").textContent()) ?? "";
+  const terrainRange = terrainText.match(/h(\d+)–(\d+)/);
+  expect(terrainRange).not.toBeNull();
+  expect(Number(terrainRange![2])).toBeGreaterThan(Number(terrainRange![1]));
+
+  await page.keyboard.down("w");
+  await page.waitForTimeout(1_500);
+  await page.keyboard.up("w");
+  await expect.poll(async () => Number.parseFloat((await page.locator("#metric-path").textContent()) ?? "0"))
+    .toBeGreaterThan(3);
+  await expect(page.locator("#first-person-location")).toContainText("transported frame · Δ0.0°");
+  const transportedForward = ((await canvas.getAttribute("data-camera-forward")) ?? "").split(",").map(Number);
+  expect(Math.abs(transportedForward[0]!)).toBeLessThan(0.02);
+  expect(transportedForward[2]!).toBeGreaterThan(0.85);
+
   await page.locator("#first-person-place").click();
   await expect(page.locator("#regional-stored")).toHaveText(/^1 \/ /);
   await page.waitForTimeout(350);
@@ -118,12 +138,6 @@ test("supports immersive continuous first-person movement", async ({ page }) => 
     const forward = (await canvas.getAttribute("data-camera-forward"))?.split(",").map(Number);
     return forward?.[0] ?? 0;
   }).toBeGreaterThan(0.03);
-
-  await page.keyboard.down("w");
-  await page.waitForTimeout(900);
-  await page.keyboard.up("w");
-  await expect.poll(async () => Number.parseFloat((await page.locator("#metric-path").textContent()) ?? "0"))
-    .toBeGreaterThan(1);
 
   await page.getByRole("button", { name: "Exit first person" }).click();
   await expect(page.locator("#voxel-panel")).not.toHaveClass(/first-person-active/);

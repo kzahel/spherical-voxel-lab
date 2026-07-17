@@ -208,6 +208,7 @@ export interface VoxelUpdate {
   playerHeading: number;
   patchRadius: number;
   viewRadius: number;
+  protectedRadius: number;
   selected: CellSample | null;
 }
 
@@ -224,6 +225,9 @@ export class VoxelView {
   private instanceCells: CellSample[] = [];
   private lastPatchRadius = -1;
   private playerMarker: Group | null = null;
+  private radiusMarkers: LineLoop[] = [];
+  private radiusMarkerOrigin = { x: 0, z: 0 };
+  private radiusMarkerGround = 1;
   private playerPosition = { x: 0, z: 0 };
   private playerHeading = 0;
   private firstPerson = false;
@@ -271,6 +275,7 @@ export class VoxelView {
     base.receiveShadow = true;
     const matrix = new Matrix4();
     const color = new Color();
+    const heightByCell = new Map(data.cells.map((cell) => [`${cell.gridX},${cell.gridZ}`, cell.terrain.height]));
     data.cells.forEach((cell, index) => {
       const height = cell.terrain.height;
       matrix.compose(
@@ -281,9 +286,14 @@ export class VoxelView {
       base.setMatrixAt(index, matrix);
       color.copy(cell.terrain.color);
       const distance = Math.hypot(cell.gridX - data.playerLocal.x, cell.gridZ - data.playerLocal.z);
-      if (distance > data.viewRadius) color.multiplyScalar(0.34);
-      if (cell.changed) color.lerp(new Color("#ff9f43"), 0.32);
-      if (cell.stateChanged) color.lerp(new Color("#ef5da8"), 0.42);
+      if (this.firstPerson) {
+        if (distance > data.viewRadius) color.multiplyScalar(0.16);
+        else if (distance > data.protectedRadius) color.multiplyScalar(0.68);
+      } else {
+        if (distance > data.viewRadius) color.multiplyScalar(0.34);
+        if (cell.changed) color.lerp(new Color("#ff9f43"), 0.32);
+        if (cell.stateChanged) color.lerp(new Color("#ef5da8"), 0.42);
+      }
       base.setColorAt(index, color);
     });
     base.instanceColor!.needsUpdate = true;
@@ -323,6 +333,14 @@ export class VoxelView {
     this.content.add(player);
     this.playerMarker = player;
 
+    this.radiusMarkers = [];
+    this.radiusMarkerOrigin = { ...data.playerLocal };
+    this.radiusMarkerGround = heightByCell.get(`${Math.round(data.playerLocal.x)},${Math.round(data.playerLocal.z)}`) ?? 1;
+    this.radiusMarkers.push(
+      this.addRadiusRing(data.playerLocal, data.protectedRadius, 0x5ed4ec, heightByCell),
+      this.addRadiusRing(data.playerLocal, data.viewRadius, 0xe6f0f5, heightByCell),
+    );
+
     if (data.selected) {
       const outlineGeometry = new EdgesGeometry(new BoxGeometry(1.04, data.selected.terrain.height + 1.1, 1.04));
       const outline = new LineSegments(outlineGeometry, new LineBasicMaterial({ color: 0xffffff }));
@@ -332,13 +350,14 @@ export class VoxelView {
 
     const patchOutline = new LineLoop(
       new BufferGeometry().setFromPoints([
-        new Vector3(-data.patchRadius - 0.5, 0.02, -data.patchRadius - 0.5),
-        new Vector3(data.patchRadius + 0.5, 0.02, -data.patchRadius - 0.5),
-        new Vector3(data.patchRadius + 0.5, 0.02, data.patchRadius + 0.5),
-        new Vector3(-data.patchRadius - 0.5, 0.02, data.patchRadius + 0.5),
+        new Vector3(-data.patchRadius - 0.5, (heightByCell.get("0,0") ?? 1) + 0.62, -data.patchRadius - 0.5),
+        new Vector3(data.patchRadius + 0.5, (heightByCell.get("0,0") ?? 1) + 0.62, -data.patchRadius - 0.5),
+        new Vector3(data.patchRadius + 0.5, (heightByCell.get("0,0") ?? 1) + 0.62, data.patchRadius + 0.5),
+        new Vector3(-data.patchRadius - 0.5, (heightByCell.get("0,0") ?? 1) + 0.62, data.patchRadius + 0.5),
       ]),
-      new LineBasicMaterial({ color: 0x5ed4ec }),
+      new LineBasicMaterial({ color: 0x9b7ede, depthTest: false, transparent: true, opacity: 0.9 }),
     );
+    patchOutline.renderOrder = 10;
     this.content.add(patchOutline);
 
     const target = new Vector3(data.playerLocal.x, 1.2, data.playerLocal.z);
@@ -347,6 +366,26 @@ export class VoxelView {
     }
     this.lastPatchRadius = data.patchRadius;
     this.updatePlayerPose(data.playerLocal, data.playerHeading);
+  }
+
+  private addRadiusRing(
+    center: { x: number; z: number },
+    radius: number,
+    color: number,
+    heightByCell: ReadonlyMap<string, number>,
+  ): LineLoop {
+    const ringHeight = (heightByCell.get(`${Math.round(center.x)},${Math.round(center.z)}`) ?? 1) + 0.62;
+    const points = Array.from({ length: 97 }, (_, index) => {
+      const angle = (index / 96) * Math.PI * 2;
+      const x = center.x + Math.cos(angle) * radius;
+      const z = center.z + Math.sin(angle) * radius;
+      return new Vector3(x, ringHeight, z);
+    });
+    const material = new LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.92 });
+    const ring = new LineLoop(new BufferGeometry().setFromPoints(points), material);
+    ring.renderOrder = 11;
+    this.content.add(ring);
+    return ring;
   }
 
   setFirstPerson(enabled: boolean): void {
@@ -374,6 +413,13 @@ export class VoxelView {
       this.playerMarker.position.set(playerLocal.x, ground + 0.72, playerLocal.z);
       this.playerMarker.rotation.y = -playerHeading;
       this.playerMarker.visible = !this.firstPerson;
+    }
+    for (const marker of this.radiusMarkers) {
+      marker.position.set(
+        playerLocal.x - this.radiusMarkerOrigin.x,
+        ground - this.radiusMarkerGround,
+        playerLocal.z - this.radiusMarkerOrigin.z,
+      );
     }
     if (this.firstPerson) {
       this.camera.position.set(playerLocal.x, ground + 1.62, playerLocal.z);

@@ -45,7 +45,12 @@ The regional-placement experiment adds a 20-block test house, an automated
 holonomy return check, and an immersive first-person mode. First person uses
 continuous WASD movement, mouse or touch-drag look, press-and-hold phone
 controls, and reticle editing. It requests browser fullscreen where available
-and retains an immersive fixed-screen fallback where it is not.
+and retains an immersive fixed-screen fallback where it is not. Terrain now
+mixes planet-scale biomes with block-scale relief, so enlarging the sphere does
+not flatten the nearby height field. Cyan, white, and purple boundaries mark
+the protected exact core, promised visible radius, and sampled patch; the
+first-person View controls change the real raster radius from 2 through 48
+blocks.
 
 ## Run
 
@@ -60,7 +65,7 @@ Open the printed local URL. Controls are also available from the keyboard:
 - `A` / `D`: strafe one block
 - `Q` / `E`: rotate the local frame by 15 degrees
 - **Fullscreen first person**: continuous WASD, Q/E or arrow turning, and
-  mouse/touch-drag look
+  mouse/touch-drag look; View -/+ changes the rendered radius
 - click a local cube or raster cell: use the selected inspect/place/remove tool
 - shift-click: remove the closest placed feature
 

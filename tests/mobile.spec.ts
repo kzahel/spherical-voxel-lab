@@ -57,6 +57,10 @@ test("supports touch navigation, linked view switching, and placement on a phone
   expect(forwardLayout!.y).toBeLessThan(leftLayout!.y);
   expect(leftLayout!.x).toBeLessThan(backLayout!.x);
   expect(backLayout!.x).toBeLessThan(rightLayout!.x);
+  await expect(page.locator("#first-person-zones")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Increase first person view distance" })).toBeVisible();
+  const immersiveWidth = await page.locator("#voxel-panel").evaluate((panel) => panel.scrollWidth);
+  expect(immersiveWidth).toBeLessThanOrEqual(390);
   const forwardBox = await forward.boundingBox();
   expect(forwardBox).not.toBeNull();
   await page.mouse.move(forwardBox!.x + forwardBox!.width / 2, forwardBox!.y + forwardBox!.height / 2);

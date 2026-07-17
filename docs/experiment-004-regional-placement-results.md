@@ -106,6 +106,46 @@ changes, not on every animation frame. This makes the remeshing cadence visible
 and keeps continuous movement usable without pretending the lab already has a
 chunk mesher.
 
+## First-person readability and frame diagnostics
+
+The original terrain signal varied only with angular position. Increasing the
+planet radius therefore made a fixed block-sized neighborhood converge toward a
+flat, single-colored patch. Terrain now combines that planetary biome signal
+with deterministic signals expressed in physical surface distance. A 48-block
+neighborhood consequently retains hills, shorelines, and material changes at
+radius 18 and at planetary radii. Visible terrain heights currently range from
+1 through 8 blocks. This is diagnostic terrain rather than a world generator,
+but it makes translation and rerasterization legible.
+
+First person deliberately separates terrain material from atlas diagnostics.
+Grass, rock, sand, water, and snow keep their normal material colors; the
+orange and pink churn tints remain available in the non-immersive diagnostic
+view. Three always-visible boundaries explain the presentation contract:
+
+- the cyan circle encloses the protected exact core; a changed block assignment
+  here is counted as a protected violation;
+- the white circle is the configured visible boundary. Cells between cyan and
+  white still resolve to canonical owner-region block IDs, but this annulus is
+  where a future staged reconciler is allowed to absorb display changes;
+- the purple square is the edge of the sampled chart patch. The dark area
+  between white and purple is a diagnostic halo outside the promised view.
+
+`View -` and `View +` in the immersive HUD adjust the actual visible radius,
+not merely a camera setting. The supported range is 2 through 48 blocks and
+the sampled patch automatically grows to leave a four-block halo. Entering
+first person also selects one sample per block so a prior chunk-spaced
+diagnostic setting cannot make the control appear ineffective.
+
+Ordinary first-person recentering now parallel-transports the current chart to
+the new player anchor. It is the minimum-rotation handoff: crossing a storage
+region or a recenter threshold does not intentionally turn the view. The HUD
+reports the last presentation choice and its local frame correction, for
+example `transported frame · Δ0.0°`. A nonzero value is therefore observable
+rather than an unexplained camera twitch. The distinct `owner relock` label can
+carry a nonzero correction when the player enters the protected neighborhood
+of frozen authored geometry; that remaining transition is the annulus-staging
+problem the lab is intended to expose.
+
 ## Current limitations
 
 - No collision, jumping, gravity, vertical placement selection, or entity
@@ -115,6 +155,9 @@ chunk mesher.
 - Primary terrain ownership is a hard cube-map partition. Boundary
   correspondence and halo conflict policy remain approximate.
 - Owner relock is immediate rather than protected-core/annulus staged.
+- Radius rings are presentation diagnostics. They follow the player between
+  remeshes but do not yet visualize individual cell correspondences or deferred
+  reconciliation work.
 - The automated return path starts and ends at the same canonical direction;
   arbitrary multiplayer approach paths remain future work.
 
@@ -123,4 +166,6 @@ chunk mesher.
 Unit tests cover deterministic owner lookup, exact frozen-region cell
 round-tripping, and structure-hash persistence. Browser tests cover manual
 placement, the 20-block owner-return loop, continuous desktop movement,
-fullscreen entry/exit, phone layout, and press-and-hold phone movement.
+fullscreen entry/exit, physical-scale terrain variety, adjustable rendered
+radius, zero-turn transported recenters, phone layout, and press-and-hold phone
+movement.

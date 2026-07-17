@@ -97,11 +97,11 @@ app.innerHTML = `
       </div>
       <div class="control">
         <label for="view-radius">Visible radius <span id="view-radius-value"></span></label>
-        <input id="view-radius" type="range" min="2" max="24" step="1" value="6">
+        <input id="view-radius" type="range" min="2" max="48" step="1" value="6">
       </div>
       <div class="control">
         <label for="patch-radius">Patch radius <span id="patch-radius-value"></span></label>
-        <input id="patch-radius" type="range" min="4" max="32" step="1" value="10">
+        <input id="patch-radius" type="range" min="4" max="56" step="1" value="10">
       </div>
       <div class="control">
         <label for="protected-radius">Protected radius <span id="protected-radius-value"></span></label>
@@ -219,8 +219,17 @@ app.innerHTML = `
           <span class="viewport-label">dim cells are outside configured vision</span>
           <div class="first-person-hud" id="first-person-hud" hidden>
             <div class="first-person-topbar">
-              <span id="first-person-location">owner —</span>
-              <button id="exit-first-person">Exit first person</button>
+              <div class="first-person-status">
+                <span id="first-person-location">owner —</span>
+                <span id="first-person-zones">exact — · view — · patch —</span>
+                <span id="first-person-terrain">terrain —</span>
+              </div>
+              <div class="first-person-top-actions">
+                <button id="first-person-view-less" aria-label="Decrease first person view distance">View −</button>
+                <span id="first-person-view-distance">6</span>
+                <button id="first-person-view-more" aria-label="Increase first person view distance">View +</button>
+                <button id="exit-first-person">Exit first person</button>
+              </div>
             </div>
             <div class="crosshair" aria-hidden="true"></div>
             <div class="first-person-help">WASD to move · mouse/touch drag to look · tap and hold controls</div>
@@ -347,6 +356,8 @@ let firstPersonFrame: number | null = null;
 let firstPersonPreviousTime = 0;
 let pendingLookYaw = 0;
 const heldFirstPersonActions = new Set<string>();
+let lastPresentationTurn = 0;
+let lastRecenterFrame = "initial";
 
 const globe = new GlobeView(element("#globe-view"));
 const voxel = new VoxelView(element("#voxel-view"));
@@ -397,7 +408,7 @@ function rasterize(
         direction,
         corners,
         areaRatio: cellAreaRatio(corners, settings.radius) / (settings.sampleSpacing * settings.sampleSpacing),
-        terrain: terrainAt(owner.center),
+        terrain: terrainAt(owner.center, settings.radius),
         owner,
         feature: featureAt(direction, features, settings.radius),
         canonicalFace: canonicalFace(owner.center),
@@ -430,6 +441,7 @@ function visibleSnapshot(): Map<string, string> {
 function candidateChart(): TangentFrame {
   const nearbyOwner = nearbyEditedRegion();
   if (nearbyOwner) return cloneFrame(nearbyOwner.frame);
+  if (firstPersonActive) return transportFrameToward(chart, player.anchor, Math.PI);
   if (settings.framePolicy === "geographic") {
     return makeFrame(player.anchor, new Vector3(0, 0, 1));
   }
@@ -456,13 +468,27 @@ function nearbyEditedRegion(): MaterializedRegion | null {
 }
 
 function relockToRegion(regionId: string): void {
-  chart = cloneFrame(regionalAtlas.region(regionId).frame);
+  const nextChart = cloneFrame(regionalAtlas.region(regionId).frame);
+  recordPresentationTurn(chart, nextChart, "owner relock");
+  chart = nextChart;
+}
+
+function recordPresentationTurn(oldChart: TangentFrame, nextChart: TangentFrame, label: string): void {
+  const oldAtPlayer = transportFrameToward(oldChart, player.anchor, Math.PI);
+  const nextAtPlayer = transportFrameToward(nextChart, player.anchor, Math.PI);
+  lastPresentationTurn = signedAngleAround(player.anchor, oldAtPlayer.north, nextAtPlayer.north);
+  lastRecenterFrame = label;
 }
 
 function recenter(): void {
   const before = visibleSnapshot();
   const oldChart = cloneFrame(chart);
   const nextChart = candidateChart();
+  recordPresentationTurn(
+    oldChart,
+    nextChart,
+    nearbyEditedRegion() ? "owner relock" : firstPersonActive ? "transported" : settings.framePolicy,
+  );
   const drift = measureChartDrift(
     oldChart,
     nextChart,
@@ -539,6 +565,12 @@ function firstPersonActionForKey(key: string): string | null {
 function enterFirstPerson(): void {
   if (firstPersonActive) return;
   stopScript(false);
+  if (settings.sampleSpacing !== 1) {
+    settings.sampleSpacing = 1;
+    element<HTMLSelectElement>("#sample-spacing").value = "1";
+    clearTransitionDiagnostics();
+    rasterize();
+  }
   firstPersonActive = true;
   firstPersonPreviousTime = performance.now();
   element("#voxel-panel").classList.add("first-person-active");
@@ -684,7 +716,7 @@ function buildTestHouse(): void {
       owners.push(regionalAtlas.cell(home.regionId, home.localX + x, home.localZ + z));
     }
   }
-  const houseY = owners.reduce((maximum, owner) => Math.max(maximum, terrainAt(owner.center).height), 1);
+  const houseY = owners.reduce((maximum, owner) => Math.max(maximum, terrainAt(owner.center, settings.radius).height), 1);
   for (const owner of owners) {
     const feature = placeRegionalBlock(owner, houseY);
     feature.color.copy(houseColor);
@@ -731,6 +763,7 @@ function render(): void {
     playerHeading: heading,
     patchRadius: settings.patchRadius,
     viewRadius: settings.viewRadius,
+    protectedRadius: settings.protectedRadius,
     selected,
   });
   raster.update({
@@ -832,6 +865,12 @@ function updateSelectionDetail(): void {
 
 function updateRegionalStatus(): void {
   const current = regionalAtlas.resolve(player.anchor);
+  const visibleTerrain = cells.filter((cell) =>
+    Math.hypot(cell.gridX - playerLocal.x, cell.gridZ - playerLocal.z) <= settings.viewRadius,
+  );
+  const minimumHeight = visibleTerrain.reduce((minimum, cell) => Math.min(minimum, cell.terrain.height), Infinity);
+  const maximumHeight = visibleTerrain.reduce((maximum, cell) => Math.max(maximum, cell.terrain.height), -Infinity);
+  const materials = [...new Set(visibleTerrain.map((cell) => cell.terrain.material))];
   const selectedIdentity = selected
     ? selected.feature?.blockId ?? persistentBlockId(selected.owner, selected.terrain.height)
     : "—";
@@ -839,7 +878,21 @@ function updateRegionalStatus(): void {
   setText("#regional-block", selectedIdentity);
   setText("#regional-stored", `${features.length} / ${regionalAtlas.materializedRegionCount}`);
   setText("#regional-return", lastReturnResult);
-  setText("#first-person-location", `${current.regionId} · ${features.length} stored`);
+  setText(
+    "#first-person-location",
+    `${lastRecenterFrame} frame · Δ${formatDegrees(lastPresentationTurn)} · ${current.regionId}`,
+  );
+  setText(
+    "#first-person-zones",
+    `cyan exact ≤${settings.protectedRadius} · white view ≤${settings.viewRadius} · purple halo ≤${settings.patchRadius}`,
+  );
+  setText(
+    "#first-person-terrain",
+    visibleTerrain.length === 0
+      ? "terrain —"
+      : `terrain h${minimumHeight}–${maximumHeight} · ${materials.join(" / ")}`,
+  );
+  setText("#first-person-view-distance", `${settings.viewRadius}`);
 }
 
 function setText(selector: string, value: string): void {
@@ -880,6 +933,15 @@ function syncSettingsLabels(): void {
   setText("#protected-radius-value", `${settings.protectedRadius}`);
   setText("#threshold-value", `${settings.threshold}`);
   setText("#region-span-value", `${settings.regionSpan} blocks`);
+  setText("#first-person-view-distance", `${settings.viewRadius}`);
+}
+
+function adjustFirstPersonView(delta: number): void {
+  const input = element<HTMLInputElement>("#view-radius");
+  const minimum = Number(input.min);
+  const maximum = Number(input.max);
+  input.value = String(Math.max(minimum, Math.min(maximum, settings.viewRadius + delta)));
+  input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 function rebuildRegionalSubstrate(reason: string): void {
@@ -906,6 +968,8 @@ function resetPlayer(clearFeatures = false): void {
   path = [player.anchor.clone()];
   pathLength = 0;
   loopRotation = null;
+  lastPresentationTurn = 0;
+  lastRecenterFrame = "initial";
   clearTransitionDiagnostics();
   selected = null;
   if (clearFeatures) {
@@ -999,7 +1063,7 @@ function bindRange(selector: string, key: "viewRadius" | "patchRadius" | "protec
   input.addEventListener("input", () => {
     settings[key] = Number(input.value);
     if (settings.patchRadius <= settings.viewRadius) {
-      settings.patchRadius = Math.min(32, settings.viewRadius + 2);
+      settings.patchRadius = Math.min(56, settings.viewRadius + 4);
       element<HTMLInputElement>("#patch-radius").value = String(settings.patchRadius);
     }
     settings.protectedRadius = Math.min(settings.protectedRadius, settings.viewRadius);
@@ -1092,6 +1156,8 @@ element("#run-owner-return").addEventListener("click", () => {
 });
 element("#enter-first-person").addEventListener("click", enterFirstPerson);
 element("#exit-first-person").addEventListener("click", () => exitFirstPerson());
+element("#first-person-view-less").addEventListener("click", () => adjustFirstPersonView(-4));
+element("#first-person-view-more").addEventListener("click", () => adjustFirstPersonView(4));
 element("#first-person-place").addEventListener("click", () => {
   const previousTool = tool;
   tool = "place";
