@@ -7,7 +7,7 @@ test("loads all linked views and completes the first experiment loop", async ({ 
   });
   page.on("pageerror", (error) => consoleErrors.push(error.message));
 
-  await page.goto("/");
+  await page.goto("./");
   await expect(page.getByRole("heading", { name: "Spherical voxel lab" })).toBeVisible();
   await expect(page.locator("#globe-view canvas")).toBeVisible();
   await expect(page.locator("#voxel-view canvas")).toBeVisible();

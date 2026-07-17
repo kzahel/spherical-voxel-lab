@@ -15,7 +15,7 @@ test("supports touch navigation, linked view switching, and placement on a phone
   });
   page.on("pageerror", (error) => consoleErrors.push(error.message));
 
-  await page.goto("/");
+  await page.goto("./");
   await expect(page.getByRole("heading", { name: "Spherical voxel lab" })).toBeVisible();
   await expect(page.locator("#settings-panel")).not.toHaveAttribute("open", "");
 
