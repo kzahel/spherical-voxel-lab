@@ -98,3 +98,7 @@ The revised canonical-block, polar-cap, scale, meshing, and multiplayer model is
 in [docs/model-002-stable-local-charts.md](docs/model-002-stable-local-charts.md).
 The first scale and churn measurements are recorded in
 [docs/experiment-002-results.md](docs/experiment-002-results.md).
+The current persistent regional-atlas and holonomy contract is in
+[docs/model-003-regional-atlas-holonomy.md](docs/model-003-regional-atlas-holonomy.md),
+with the wallpaper-loop evidence in
+[docs/experiment-003-wallpaper-results.md](docs/experiment-003-wallpaper-results.md).

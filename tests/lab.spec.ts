@@ -59,3 +59,20 @@ test("measures a chunk-spaced planetary view without integer churn", async ({ pa
   await expect(page.locator("#metric-churn")).toHaveText("0 · 0.0%");
   await expect(page.locator("#metric-protected")).toHaveText("0");
 });
+
+test("compares frozen regional frame policies around a holonomy loop", async ({ page }) => {
+  await page.goto("./");
+  await expect(page.getByRole("heading", { name: /Persistent regional atlas/ })).toBeVisible();
+  await expect(page.locator("#wallpaper-canvas")).toBeVisible();
+  await expect(page.locator("#atlas-expected")).toHaveText("90.0° / 90.0°");
+  await expect(page.locator("#atlas-closing")).toHaveText("90.0°");
+  await expect(page.locator("#atlas-house")).toContainText("stable");
+
+  await page.locator("#atlas-policy").selectOption("geographic");
+  await expect(page.locator("#atlas-closing")).not.toHaveText("90.0°");
+  await expect(page.locator("#atlas-detail")).toContainText("path-independent frame");
+
+  await page.locator("#atlas-policy").selectOption("cube-gauge");
+  await expect(page.locator("#atlas-closing")).toHaveText("0.0°");
+  await expect(page.locator("#atlas-largest")).toHaveText("90.0°");
+});

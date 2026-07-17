@@ -194,6 +194,10 @@ Primary metrics:
 
 ### Experiment 3: canonical substrate comparison
 
+- Frozen regional atlas over continuous spherical geography.
+- Parent-inherited versus deterministic gauge-seeded frames.
+- Wallpaper loop closure and grid-phase residuals.
+- Persistent owner-region block IDs and protected return lineage.
 - Continuous field versus icosphere triangles versus Goldberg cells.
 - Hierarchical cell refinement and stable canonical IDs.
 - Edits that cross canonical polygon boundaries.

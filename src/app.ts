@@ -1,6 +1,11 @@
 import { Quaternion, Vector3 } from "three";
 import "./style.css";
 import {
+  buildWallpaperComparison,
+  type RegionSeedPolicy,
+  type WallpaperResult,
+} from "./atlas";
+import {
   measureChartDrift,
   offsetKey,
   type ChartDriftSummary,
@@ -20,6 +25,7 @@ import {
   type TangentFrame,
 } from "./math";
 import { GlobeView, RasterView, VoxelView, type RasterMode } from "./views";
+import { WallpaperView } from "./wallpaper-view";
 import {
   canonicalFace,
   cellAreaRatio,
@@ -203,6 +209,39 @@ app.innerHTML = `
       </article>
     </section>
 
+    <section class="panel atlas-panel" aria-labelledby="atlas-title">
+      <div class="panel-heading atlas-heading">
+        <div>
+          <h2 id="atlas-title">Persistent regional atlas · wallpaper loop</h2>
+          <span class="hint">three frozen-region policies around the 90° spherical triangle</span>
+        </div>
+        <div class="atlas-controls" aria-label="Regional atlas controls">
+          <div class="control atlas-policy-control">
+            <label for="atlas-policy">Selected policy</label>
+            <select id="atlas-policy">
+              <option value="parent">Parent inheritance</option>
+              <option value="geographic">Geographic gauge</option>
+              <option value="cube-gauge">Cube-like gauge</option>
+            </select>
+          </div>
+          <div class="control atlas-region-control">
+            <label for="atlas-regions">Regions per edge <span id="atlas-regions-value">8</span></label>
+            <input id="atlas-regions" type="range" min="2" max="24" step="1" value="8">
+          </div>
+        </div>
+      </div>
+      <div class="atlas-readouts" aria-label="Wallpaper loop measurements">
+        <div><span>Expected / transported</span><strong id="atlas-expected"></strong></div>
+        <div><span>Closing boundary</span><strong id="atlas-closing"></strong></div>
+        <div><span>Largest boundary</span><strong id="atlas-largest"></strong></div>
+        <div><span>Closing phase</span><strong id="atlas-phase"></strong></div>
+        <div><span>Region length</span><strong id="atlas-region-length"></strong></div>
+        <div><span>House lineage</span><strong id="atlas-house"></strong></div>
+      </div>
+      <div class="wallpaper-wrap"><canvas id="wallpaper-canvas"></canvas></div>
+      <div class="atlas-detail" id="atlas-detail"></div>
+    </section>
+
     <footer class="bottom-bar">
       <div id="selection-detail">Select a voxel to inspect its canonical footprint.</div>
       <div class="keyboard-help">Shift-click removes · touch users select Remove · scripted paths preserve placed features</div>
@@ -248,10 +287,14 @@ let cumulativeMeshChanges = 0;
 let loopRotation: number | null = null;
 let script: ScriptState | null = null;
 let scriptTimer: number | null = null;
+let atlasPolicy: RegionSeedPolicy = "parent";
+let atlasRegionsPerLeg = 8;
+let wallpaperResults: WallpaperResult[] = [];
 
 const globe = new GlobeView(element("#globe-view"));
 const voxel = new VoxelView(element("#voxel-view"));
 const raster = new RasterView(element<HTMLCanvasElement>("#raster-canvas"));
+const wallpaper = new WallpaperView(element<HTMLCanvasElement>("#wallpaper-canvas"));
 voxel.onCellAction = (cell, remove) => actOnCell(cell, remove);
 raster.onCellAction = (cell, remove) => actOnCell(cell, remove);
 
@@ -498,6 +541,42 @@ function updateMetrics(): void {
   element("#metric-area-error").classList.toggle("warning", danger || maxAreaError > 0.1);
 }
 
+function formatDegrees(radians: number): string {
+  const degrees = radians * 180 / Math.PI;
+  const normalized = Math.abs(degrees) < 0.05 ? 0 : degrees;
+  return `${normalized.toFixed(1)}°`;
+}
+
+function refreshWallpaper(): void {
+  wallpaperResults = buildWallpaperComparison(settings.radius, atlasRegionsPerLeg);
+  const selectedResult = wallpaperResults.find((result) => result.policy === atlasPolicy);
+  if (!selectedResult) return;
+  wallpaper.update({ results: wallpaperResults, selectedPolicy: atlasPolicy });
+  setText(
+    "#atlas-expected",
+    `${formatDegrees(Math.abs(selectedResult.expectedHolonomy))} / ${formatDegrees(Math.abs(selectedResult.transportedHolonomy))}`,
+  );
+  setText("#atlas-closing", formatDegrees(selectedResult.closingRotation));
+  setText("#atlas-largest", formatDegrees(selectedResult.maxBoundaryRotation));
+  setText("#atlas-phase", `${selectedResult.closingPhaseMismatch.toFixed(3)} vox`);
+  setText("#atlas-region-length", formatBlocks(selectedResult.regionLength));
+  setText(
+    "#atlas-house",
+    selectedResult.protectedLineageChanges === 0
+      ? `stable · ${selectedResult.houseHashAfter}`
+      : `${selectedResult.protectedLineageChanges} changed`,
+  );
+  const explanations: Record<RegionSeedPolicy, string> = {
+    parent: "Parent inheritance keeps every newly materialized boundary aligned, then leaves the full loop holonomy for the final closing boundary.",
+    geographic: "The deterministic +XYZ geographic gauge gives every region a path-independent frame and distributes correction around the loop.",
+    "cube-gauge": "The cube-like multi-axis gauge moves most correction to deterministic face-selection transitions instead of exploration history.",
+  };
+  setText(
+    "#atlas-detail",
+    `${explanations[atlasPolicy]} The house remains the same ${selectedResult.houseBlockIds.length} owner-region block IDs; returning presentation must absorb ${formatDegrees(selectedResult.closingRotation)} outside its protected lineage.`,
+  );
+}
+
 function updateSelectionDetail(): void {
   const detail = element("#selection-detail");
   if (!selected) {
@@ -676,6 +755,7 @@ element<HTMLInputElement>("#planet-radius").addEventListener("input", (event) =>
   clearTransitionDiagnostics();
   rasterize();
   syncSettingsLabels();
+  refreshWallpaper();
   render();
 });
 
@@ -700,6 +780,15 @@ element<HTMLSelectElement>("#sample-spacing").addEventListener("change", (event)
   clearTransitionDiagnostics();
   rasterize();
   render();
+});
+element<HTMLSelectElement>("#atlas-policy").addEventListener("change", (event) => {
+  atlasPolicy = (event.target as HTMLSelectElement).value as RegionSeedPolicy;
+  refreshWallpaper();
+});
+element<HTMLInputElement>("#atlas-regions").addEventListener("input", (event) => {
+  atlasRegionsPerLeg = Number((event.target as HTMLInputElement).value);
+  setText("#atlas-regions-value", String(atlasRegionsPerLeg));
+  refreshWallpaper();
 });
 
 element("#recenter-now").addEventListener("click", () => { recenter(); render(); });
@@ -765,4 +854,5 @@ window.addEventListener("keydown", (event) => {
 
 syncSettingsLabels();
 rasterize();
+refreshWallpaper();
 render();

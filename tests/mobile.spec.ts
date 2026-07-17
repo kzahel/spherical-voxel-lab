@@ -36,6 +36,8 @@ test("supports touch navigation, linked view switching, and placement on a phone
 
   const bodyWidth = await page.locator("body").evaluate((body) => body.scrollWidth);
   expect(bodyWidth).toBeLessThanOrEqual(390);
+  await expect(page.locator("#wallpaper-canvas")).toBeAttached();
+  await expect(page.locator("#atlas-house")).toContainText("stable");
   expect(consoleErrors).toEqual([]);
   await context.close();
 });
