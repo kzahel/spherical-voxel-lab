@@ -31,3 +31,31 @@ test("loads all linked views and completes the first experiment loop", async ({ 
 
   expect(consoleErrors).toEqual([]);
 });
+
+test("measures a chunk-spaced planetary view without integer churn", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("#planet-radius").evaluate((input: HTMLInputElement) => {
+    input.value = "116";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.locator("#sample-spacing").selectOption("16");
+  await page.locator("#view-radius").evaluate((input: HTMLInputElement) => {
+    input.value = "16";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.locator("#patch-radius").evaluate((input: HTMLInputElement) => {
+    input.value = "20";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.locator("#threshold").evaluate((input: HTMLInputElement) => {
+    input.value = "1";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await page.getByRole("button", { name: "Forward" }).click();
+  await page.getByRole("button", { name: "Recenter now" }).click();
+
+  await expect(page.locator("#metric-drift")).not.toHaveText("—");
+  await expect(page.locator("#metric-churn")).toHaveText("0 · 0.0%");
+  await expect(page.locator("#metric-protected")).toHaveText("0");
+});

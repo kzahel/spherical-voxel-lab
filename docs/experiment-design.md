@@ -4,9 +4,9 @@
 
 Explore a bounded, edgeless world whose canonical surface is topologically a
 sphere while the player's immediate view always consists of ordinary square,
-axis-aligned Minecraft-like blocks. A player should be able to travel far
-enough to return to the same canonical location without encountering a fixed
-pole, cube corner, or other intentionally fenced singular point.
+axis-aligned Minecraft-like blocks. Ordinary travel should not expose a local
+singularity. Controlled polar regions are acceptable if their size,
+instability, and distance from interaction can be measured.
 
 This is a research testbed. It should make failures measurable and visible
 before any design is considered for a production engine.
@@ -108,16 +108,24 @@ circle arcs. Its enclosed solid angle is `pi/2`, so ideal parallel transport
 returns with a ninety-degree frame rotation. The globe view, local heading, and
 orientation metric expose this directly.
 
-The design question is what absorbs that rotation:
+The design question is what absorbs that rotation. Experiment 002 adds a
+path-independent geographic frame and a minimum-drift frame so the transported
+player frame is no longer the only choice:
 
 - the player's compass/frame;
 - the local grid phase;
 - rerasterization in a distant reconciliation annulus;
 - or canonical structures when they re-enter the view.
 
-## Placed blocks and features
+## Canonical block semantics and current probes
 
-The first durable placement model stores:
+Minecraft does not retain a semantic distinction between generated and authored
+blocks. The final model must likewise give every block the same canonical
+identity and stability rules. Geometry-sensitive protection may favor exposed
+boundaries or high-frequency shapes, but not their provenance.
+
+The first experiment's placement model is still only a rasterization probe. It
+stores:
 
 - a canonical center direction;
 - two canonical tangent axes;
@@ -175,13 +183,14 @@ Primary metrics:
 - Oriented durable feature placement and removal.
 - Great-circle and spherical-triangle loops.
 
-### Experiment 2: temporal stabilization
+### Experiment 2: temporal stabilization and scale
 
-- Preserve exact voxel assignments in a protected visible core.
-- Reconcile only in an outer annulus.
-- Compare spatial distortion against temporal popping.
+- Measure continuous drift, integer cell flips, and changed mesh columns.
+- Compare geographic, minimum-drift, and player/path frames.
+- Sweep planet radius logarithmically from tiny lab spheres to planetary scale.
+- Mark a protected visible core and count violations within it.
+- Next, preserve exact assignments in that core and reconcile in the annulus.
 - Record cell lineage across successive charts.
-- Visualize conflicts when a previously visited area re-enters the annulus.
 
 ### Experiment 3: canonical substrate comparison
 

@@ -83,7 +83,7 @@ h2 { font-size: 0.86rem; font-weight: 600; letter-spacing: 0.06em; text-transfor
 
 .metrics {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 1px;
   overflow: hidden;
   border: 1px solid #263441;
@@ -186,6 +186,7 @@ h2 { font-size: 0.86rem; font-weight: 600; letter-spacing: 0.06em; text-transfor
   .interaction-deck .control-actions { flex: 1 1 100%; }
   .interaction-deck button { min-height: 44px; flex: 1 1 auto; }
   .metrics { grid-template-columns: 1fr 1fr; }
+  .metric:last-child { grid-column: 1 / -1; }
   .mobile-view-nav {
     display: flex;
     gap: 0.4rem;

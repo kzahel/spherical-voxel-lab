@@ -30,6 +30,9 @@ export interface CellSample {
   feature: PlacedFeature | null;
   canonicalFace: number;
   changed: boolean;
+  stateChanged: boolean;
+  drift: number;
+  protected: boolean;
 }
 
 const MATERIAL_COLORS: Record<TerrainSample["material"], Color> = {

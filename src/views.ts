@@ -33,7 +33,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mapLocalToSphere, type ProjectionKind, type TangentFrame } from "./math";
 import { terrainAt, type CellSample, type PlacedFeature } from "./world";
 
-export type RasterMode = "material" | "face" | "area" | "churn" | "features";
+export type RasterMode = "material" | "face" | "area" | "drift" | "churn" | "features";
 
 function clearGroup(group: Group): void {
   while (group.children.length > 0) {
@@ -76,7 +76,8 @@ export class GlobeView {
   private readonly controls: OrbitControls;
   private readonly staticGroup = new Group();
   private readonly dynamicGroup = new Group();
-  private currentRadius = -1;
+  private readonly displayRadius = 18;
+  private builtPlanet = false;
 
   constructor(private readonly container: HTMLElement) {
     this.renderer = new WebGLRenderer({ antialias: true });
@@ -99,9 +100,9 @@ export class GlobeView {
   }
 
   update(data: GlobeUpdate): void {
-    if (data.radius !== this.currentRadius) this.rebuildPlanet(data.radius);
+    if (!this.builtPlanet) this.rebuildPlanet();
     clearGroup(this.dynamicGroup);
-    const surface = data.radius + 0.32;
+    const surface = this.displayRadius + 0.32;
 
     if (data.path.length > 1) {
       const points = data.path.map((point) => point.clone().multiplyScalar(surface + 0.14));
@@ -124,19 +125,19 @@ export class GlobeView {
     );
 
     const playerMarker = new Mesh(
-      new SphereGeometry(Math.max(0.14, data.radius * 0.018), 14, 10),
+      new SphereGeometry(this.displayRadius * 0.018, 14, 10),
       new MeshStandardMaterial({ color: 0xffe066, emissive: 0x554000 }),
     );
     playerMarker.position.copy(data.player.anchor).multiplyScalar(surface + 0.35);
     this.dynamicGroup.add(playerMarker);
 
-    const arrowLength = Math.max(0.8, data.radius * 0.09);
+    const arrowLength = this.displayRadius * 0.09;
     const arrowOrigin = data.player.anchor.clone().multiplyScalar(surface + 0.42);
     this.dynamicGroup.add(new ArrowHelper(data.player.north, arrowOrigin, arrowLength, 0xffd166, arrowLength * 0.25));
     this.dynamicGroup.add(new ArrowHelper(data.player.east, arrowOrigin, arrowLength * 0.8, 0x66d9ef, arrowLength * 0.23));
 
     const antipode = new Mesh(
-      new SphereGeometry(Math.max(0.1, data.radius * 0.012), 10, 8),
+      new SphereGeometry(this.displayRadius * 0.012, 10, 8),
       new MeshBasicMaterial({ color: 0xff6b6b }),
     );
     antipode.position.copy(data.chart.anchor).multiplyScalar(-(surface + 0.2));
@@ -146,7 +147,7 @@ export class GlobeView {
 
     if (data.selected) {
       const marker = new Mesh(
-        new SphereGeometry(Math.max(0.09, data.radius * 0.01), 10, 8),
+        new SphereGeometry(this.displayRadius * 0.01, 10, 8),
         new MeshBasicMaterial({ color: 0xffffff }),
       );
       marker.position.copy(data.selected.direction).multiplyScalar(surface + 0.24);
@@ -154,9 +155,10 @@ export class GlobeView {
     }
   }
 
-  private rebuildPlanet(radius: number): void {
+  private rebuildPlanet(): void {
     clearGroup(this.staticGroup);
-    this.currentRadius = radius;
+    this.builtPlanet = true;
+    const radius = this.displayRadius;
     const geometry = new IcosahedronGeometry(radius, 5);
     const positions = geometry.getAttribute("position");
     const colors: number[] = [];
@@ -271,6 +273,7 @@ export class VoxelView {
       const distance = Math.hypot(cell.gridX - data.playerLocal.x, cell.gridZ - data.playerLocal.z);
       if (distance > data.viewRadius) color.multiplyScalar(0.34);
       if (cell.changed) color.lerp(new Color("#ff9f43"), 0.32);
+      if (cell.stateChanged) color.lerp(new Color("#ef5da8"), 0.42);
       base.setColorAt(index, color);
     });
     base.instanceColor!.needsUpdate = true;
@@ -371,6 +374,7 @@ export interface RasterUpdate {
   playerLocal: { x: number; z: number };
   patchRadius: number;
   viewRadius: number;
+  protectedRadius: number;
   selected: CellSample | null;
   mode: RasterMode;
 }
@@ -442,6 +446,18 @@ export class RasterView {
     );
     this.context.stroke();
 
+    this.context.strokeStyle = "rgba(94, 212, 236, 0.9)";
+    this.context.lineWidth = 1.5;
+    this.context.beginPath();
+    this.context.arc(
+      offsetX + (this.data.playerLocal.x + patch + 0.5) * scale,
+      offsetY + (this.data.playerLocal.z + patch + 0.5) * scale,
+      this.data.protectedRadius * scale,
+      0,
+      Math.PI * 2,
+    );
+    this.context.stroke();
+
     this.context.fillStyle = "#ffe066";
     this.context.beginPath();
     this.context.arc(
@@ -473,7 +489,15 @@ export class RasterView {
         if (error < 0) return `hsl(10 72% ${52 + error * 32}%)`;
         return `hsl(194 70% ${48 + error * 24}%)`;
       }
+      case "drift": {
+        if (cell.drift < 0.01) return "#244b68";
+        if (cell.drift < 0.1) return "#2f855a";
+        if (cell.drift < 0.25) return "#b88922";
+        if (cell.drift < 0.5) return "#c45a36";
+        return "#c13f63";
+      }
       case "churn":
+        if (cell.stateChanged) return "#ef5da8";
         return cell.changed ? "#f59f43" : "#263746";
       case "features":
         return cell.feature ? cell.feature.color.getStyle() : "#263746";

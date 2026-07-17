@@ -27,8 +27,13 @@ three simultaneous views:
 
 The player can move manually or run a great-circle lap and a spherical triangle.
 The triangle transports the local frame around a loop and exposes holonomy.
-Planet radius, visible radius, patch radius, projection, recenter policy, and
-threshold are live controls.
+Planet radius now spans tiny test spheres through planetary scale on a
+logarithmic control. Visible radius, protected radius, patch radius, projection,
+recenter policy, preferred-frame policy, and threshold are live controls. Each
+recenter measures continuous voxel drift, integer cell flips, changed mesh
+columns, and protected-region violations. Diagnostic spacing can be switched
+from every block to one sample per 16-block chunk, allowing a 16-cell radius to
+probe a 256-block view without drawing more than a few thousand samples.
 
 On phones, the settings start collapsed, navigation and editing controls use
 touch-sized buttons, and the three linked views are a horizontally swipeable
@@ -89,3 +94,7 @@ See [docs/experiment-design.md](docs/experiment-design.md) for the accumulated
 design discussion, assumptions, invariants, experiment matrix, and next steps.
 The first implementation record and initial evidence are in
 [docs/experiment-001-results.md](docs/experiment-001-results.md).
+The revised canonical-block, polar-cap, scale, meshing, and multiplayer model is
+in [docs/model-002-stable-local-charts.md](docs/model-002-stable-local-charts.md).
+The first scale and churn measurements are recorded in
+[docs/experiment-002-results.md](docs/experiment-002-results.md).

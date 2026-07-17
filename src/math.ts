@@ -79,9 +79,9 @@ export function mapSphereToLocal(
 
   switch (projection) {
     case "exponential": {
-      const angle = Math.acos(alongAnchor);
       const tangentLength = Math.hypot(east, north);
       if (tangentLength < EPSILON) return { x: 0, z: 0 };
+      const angle = Math.atan2(tangentLength, alongAnchor);
       const scale = (radius * angle) / tangentLength;
       return { x: east * scale, z: north * scale };
     }
@@ -126,7 +126,7 @@ export function travelFrame(frame: TangentFrame, localX: number, localZ: number,
 
 export function transportFrameToward(frame: TangentFrame, target: Vector3, angularStep: number): TangentFrame {
   const normalizedTarget = target.clone().normalize();
-  const angle = Math.acos(clamp(frame.anchor.dot(normalizedTarget), -1, 1));
+  const angle = angularDistance(frame.anchor, normalizedTarget);
   if (angle < EPSILON) return frame;
   let axis = frame.anchor.clone().cross(normalizedTarget);
   if (axis.lengthSq() < EPSILON) axis = frame.east.clone();
@@ -140,7 +140,9 @@ export function transportFrameToward(frame: TangentFrame, target: Vector3, angul
 }
 
 export function angularDistance(a: Vector3, b: Vector3): number {
-  return Math.acos(clamp(a.clone().normalize().dot(b.clone().normalize()), -1, 1));
+  const normalizedA = a.clone().normalize();
+  const normalizedB = b.clone().normalize();
+  return Math.atan2(normalizedA.clone().cross(normalizedB).length(), clamp(normalizedA.dot(normalizedB), -1, 1));
 }
 
 export function signedAngleAround(axis: Vector3, from: Vector3, to: Vector3): number {
