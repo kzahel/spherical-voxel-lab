@@ -1,0 +1,30 @@
+{
+  "name": "spherical-voxel-lab",
+  "version": "0.1.0",
+  "private": true,
+  "homepage": "https://kzahel.github.io/spherical-voxel-lab/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kzahel/spherical-voxel-lab.git"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "smoke": "playwright test",
+    "test": "vitest run src",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "three": "0.185.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1",
+    "@types/three": "0.185.1",
+    "typescript": "7.0.2",
+    "vite": "8.1.5",
+    "vitest": "4.1.10"
+  },
+  "packageManager": "pnpm@9.15.1"
+}

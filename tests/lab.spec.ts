@@ -1,0 +1,33 @@
+import { expect, test } from "@playwright/test";
+
+test("loads all linked views and completes the first experiment loop", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Spherical voxel lab" })).toBeVisible();
+  await expect(page.locator("#globe-view canvas")).toBeVisible();
+  await expect(page.locator("#voxel-view canvas")).toBeVisible();
+  await expect(page.locator("#raster-canvas")).toBeVisible();
+
+  const raster = page.locator("#raster-canvas");
+  const box = await raster.boundingBox();
+  expect(box).not.toBeNull();
+  await raster.click({ position: { x: box!.width / 2, y: box!.height / 2 } });
+  await expect(page.locator("#metric-feature-images")).not.toHaveText("0 / 0 / 0");
+  await expect(page.locator("#selection-detail")).toContainText("feature");
+
+  await page.keyboard.press("w");
+  await page.keyboard.press("d");
+  await expect(page.locator("#metric-path")).toHaveText("2.0 blocks");
+
+  await page.getByRole("button", { name: "Reset player" }).click();
+  await page.getByRole("button", { name: "Transport triangle" }).click();
+  await expect(page.locator("#metric-holonomy")).toHaveText(/^-?90\.0°$/, { timeout: 30_000 });
+  await expect(page.locator("#metric-path")).toContainText("84.");
+
+  expect(consoleErrors).toEqual([]);
+});
