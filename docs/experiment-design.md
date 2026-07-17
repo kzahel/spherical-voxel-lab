@@ -203,13 +203,22 @@ Primary metrics:
 - Edits that cross canonical polygon boundaries.
 - Measure representation bias around the twelve pentagons.
 
-### Experiment 4: observer disagreement
+### Experiment 4: regional placement and continuous traversal
+
+- Resolve terrain and edits through deterministic frozen owner cells.
+- Place a recognizable multi-block structure in one owner region.
+- Traverse a nontrivial holonomy loop and relock to the unchanged owner frame.
+- Measure persistent ID hash, returned display images, and materialized regions.
+- Exercise the same state through fullscreen continuous keyboard, mouse, and
+  touch movement without remeshing on every animation frame.
+
+### Experiment 5: observer disagreement
 
 - Two independently moving players with different chart anchors.
 - Highlight blocks whose raster identity differs between observers.
 - Test a shared chart bubble for nearby interacting players.
 
-### Experiment 5: simulation semantics
+### Experiment 6: simulation semantics
 
 - Collision and ray interaction against canonical versus local geometry.
 - Persistent containers and block entities.

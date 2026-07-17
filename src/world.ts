@@ -5,9 +5,15 @@ import {
   sphericalQuadArea,
   type TangentFrame,
 } from "./math";
+import type { RegionalCellRef } from "./regional-world";
 
 export interface PlacedFeature {
   id: number;
+  blockId: string;
+  regionId: string;
+  localX: number;
+  localY: number;
+  localZ: number;
   center: Vector3;
   xAxis: Vector3;
   zAxis: Vector3;
@@ -27,6 +33,7 @@ export interface CellSample {
   corners: readonly Vector3[];
   areaRatio: number;
   terrain: TerrainSample;
+  owner: RegionalCellRef;
   feature: PlacedFeature | null;
   canonicalFace: number;
   changed: boolean;

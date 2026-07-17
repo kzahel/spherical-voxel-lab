@@ -18,7 +18,8 @@ test("loads all linked views and completes the first experiment loop", async ({ 
   expect(box).not.toBeNull();
   await raster.click({ position: { x: box!.width / 2, y: box!.height / 2 } });
   await expect(page.locator("#metric-feature-images")).not.toHaveText("0 / 0 / 0");
-  await expect(page.locator("#selection-detail")).toContainText("feature");
+  await expect(page.locator("#selection-detail")).toContainText("owner local");
+  await expect(page.locator("#regional-block")).not.toHaveText("—");
 
   await page.keyboard.press("w");
   await page.keyboard.press("d");
@@ -75,4 +76,40 @@ test("compares frozen regional frame policies around a holonomy loop", async ({ 
   await page.locator("#atlas-policy").selectOption("cube-gauge");
   await expect(page.locator("#atlas-closing")).toHaveText("0.0°");
   await expect(page.locator("#atlas-largest")).toHaveText("90.0°");
+});
+
+test("returns a persistent regional house through holonomy unchanged", async ({ page }) => {
+  await page.goto("./");
+  await page.getByRole("button", { name: "Build test house" }).click();
+  await expect(page.locator("#regional-stored")).toHaveText(/^20 \/ /);
+  await expect(page.locator("#regional-return")).toHaveText("ready · 20 IDs");
+  await expect(page.locator("#metric-feature-images")).toHaveText("0 / 20 / 0");
+
+  await page.getByRole("button", { name: "House return loop" }).click();
+  await expect(page.locator("#regional-return")).toHaveText(/stable · 20\/20 visible · [0-9a-f]{8}/, {
+    timeout: 30_000,
+  });
+  await expect(page.locator("#metric-holonomy")).toHaveText(/^-?90\.0°$/);
+  await expect(page.locator("#metric-feature-images")).toHaveText("0 / 20 / 0");
+});
+
+test("supports immersive continuous first-person movement", async ({ page }) => {
+  await page.goto("./");
+  await page.getByRole("button", { name: "Fullscreen first person" }).click();
+  await expect(page.locator("#voxel-panel")).toHaveClass(/first-person-active/);
+  await expect(page.locator("#first-person-hud")).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.locator("#first-person-place").click();
+  await expect(page.locator("#regional-stored")).toHaveText(/^1 \/ /);
+  await page.waitForTimeout(350);
+
+  await page.keyboard.down("w");
+  await page.waitForTimeout(900);
+  await page.keyboard.up("w");
+  await expect.poll(async () => Number.parseFloat((await page.locator("#metric-path").textContent()) ?? "0"))
+    .toBeGreaterThan(1);
+
+  await page.getByRole("button", { name: "Exit first person" }).click();
+  await expect(page.locator("#voxel-panel")).not.toHaveClass(/first-person-active/);
+  await expect(page.locator("#first-person-hud")).toBeHidden();
 });

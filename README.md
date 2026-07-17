@@ -41,6 +41,12 @@ strip with direct Globe/Voxels/Raster selectors. Tapping a voxel acts on it;
 dragging the 3D views or pinching them controls the camera without placing a
 block.
 
+The regional-placement experiment adds a 20-block test house, an automated
+holonomy return check, and an immersive first-person mode. First person uses
+continuous WASD movement, mouse or touch-drag look, press-and-hold phone
+controls, and reticle editing. It requests browser fullscreen where available
+and retains an immersive fixed-screen fallback where it is not.
+
 ## Run
 
 ```bash
@@ -53,6 +59,8 @@ Open the printed local URL. Controls are also available from the keyboard:
 - `W` / `S`: move forward or backward one block
 - `A` / `D`: strafe one block
 - `Q` / `E`: rotate the local frame by 15 degrees
+- **Fullscreen first person**: continuous WASD, Q/E or arrow turning, and
+  mouse/touch-drag look
 - click a local cube or raster cell: use the selected inspect/place/remove tool
 - shift-click: remove the closest placed feature
 
@@ -80,15 +88,16 @@ Pages path.
 
 ## What is canonical?
 
-Canonical horizontal positions are unit vectors on `S²`; altitude is separate.
-The icosahedron is presently an indexing and diagnostic overlay, not the
-player-facing grid. Placed blocks are stored as oriented one-block spherical
-footprints. The local square grid is a temporary rasterization of those
-footprints and the procedural material field.
+Canonical geography is a unit vector on `S²`; altitude is separate. A
+deterministic cube-map partition selects a frozen owner region, then integer
+local coordinates inside that region provide the persistent voxel identity.
+There is still no planet-wide integer voxel coordinate. The icosahedron remains
+a diagnostic overlay, not the player-facing grid.
 
-This distinction is deliberate. A feature can rasterize to zero, one, or
-several local voxels after the player travels and the chart is re-centered. The
-lab exposes that result rather than hiding it.
+The local square grid is a temporary presentation raster. A persistent regional
+block can still rasterize to zero, one, or several display voxels far from its
+owner frame; near stored geometry the chart relocks to its frozen owner so its
+exact local arrangement returns.
 
 See [docs/experiment-design.md](docs/experiment-design.md) for the accumulated
 design discussion, assumptions, invariants, experiment matrix, and next steps.
@@ -102,3 +111,6 @@ The current persistent regional-atlas and holonomy contract is in
 [docs/model-003-regional-atlas-holonomy.md](docs/model-003-regional-atlas-holonomy.md),
 with the wallpaper-loop evidence in
 [docs/experiment-003-wallpaper-results.md](docs/experiment-003-wallpaper-results.md).
+The integrated regional placement, owner-return, and fullscreen traversal
+results are in
+[docs/experiment-004-regional-placement-results.md](docs/experiment-004-regional-placement-results.md).

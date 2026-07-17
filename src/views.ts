@@ -223,7 +223,13 @@ export class VoxelView {
   private baseMesh: InstancedMesh | null = null;
   private instanceCells: CellSample[] = [];
   private lastPatchRadius = -1;
+  private playerMarker: Group | null = null;
+  private playerPosition = { x: 0, z: 0 };
+  private playerHeading = 0;
+  private firstPerson = false;
+  private lookPitch = -0.18;
   onCellAction: ((cell: CellSample, remove: boolean) => void) | null = null;
+  onLookDelta: ((deltaX: number, deltaY: number) => void) | null = null;
 
   constructor(private readonly container: HTMLElement) {
     this.renderer = new WebGLRenderer({ antialias: true });
@@ -244,14 +250,18 @@ export class VoxelView {
     this.controls.dampingFactor = 0.08;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.renderer.domElement.addEventListener("pointerdown", this.handlePointerDown);
+    this.renderer.domElement.addEventListener("pointermove", this.handlePointerMove);
     this.renderer.domElement.addEventListener("pointerup", this.handlePointerUp);
     this.renderer.domElement.addEventListener("pointercancel", this.cancelPointer);
+    document.addEventListener("mousemove", this.handleLockedMouseMove);
     new ResizeObserver(() => resizeRenderer(this.renderer, this.camera, this.container)).observe(this.container);
     resizeRenderer(this.renderer, this.camera, this.container);
     this.animate();
   }
 
   update(data: VoxelUpdate): void {
+    this.playerPosition = { ...data.playerLocal };
+    this.playerHeading = data.playerHeading;
     clearGroup(this.content);
     const cube = new BoxGeometry(0.94, 1, 0.94);
     const baseMaterial = new MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
@@ -287,7 +297,7 @@ export class VoxelView {
       const featureMaterial = new MeshStandardMaterial({ roughness: 0.7, metalness: 0.05 });
       const featureMesh = new InstancedMesh(featureGeometry, featureMaterial, featureCells.length);
       featureCells.forEach((cell, index) => {
-        matrix.makeTranslation(cell.gridX, cell.terrain.height + 0.02, cell.gridZ);
+        matrix.makeTranslation(cell.gridX, cell.feature!.localY + 0.02, cell.gridZ);
         featureMesh.setMatrixAt(index, matrix);
         featureMesh.setColorAt(index, cell.feature!.color);
       });
@@ -311,6 +321,7 @@ export class VoxelView {
     }, null);
     player.position.set(data.playerLocal.x, (nearest?.terrain.height ?? 1) + 0.72, data.playerLocal.z);
     this.content.add(player);
+    this.playerMarker = player;
 
     if (data.selected) {
       const outlineGeometry = new EdgesGeometry(new BoxGeometry(1.04, data.selected.terrain.height + 1.1, 1.04));
@@ -331,21 +342,96 @@ export class VoxelView {
     this.content.add(patchOutline);
 
     const target = new Vector3(data.playerLocal.x, 1.2, data.playerLocal.z);
-    if (this.lastPatchRadius < 0 || this.lastPatchRadius !== data.patchRadius) {
+    if (!this.firstPerson && (this.lastPatchRadius < 0 || this.lastPatchRadius !== data.patchRadius)) {
       this.camera.position.set(target.x + data.patchRadius * 1.15, data.patchRadius * 1.28, target.z + data.patchRadius * 1.25);
-      this.lastPatchRadius = data.patchRadius;
     }
-    this.controls.target.copy(target);
+    this.lastPatchRadius = data.patchRadius;
+    this.updatePlayerPose(data.playerLocal, data.playerHeading);
+  }
+
+  setFirstPerson(enabled: boolean): void {
+    this.firstPerson = enabled;
+    this.controls.enabled = !enabled;
+    this.camera.fov = enabled ? 72 : 46;
+    this.camera.updateProjectionMatrix();
+    if (this.playerMarker) this.playerMarker.visible = !enabled;
+    if (!enabled && document.pointerLockElement === this.renderer.domElement) document.exitPointerLock();
+    if (!enabled) this.lastPatchRadius = -1;
+    this.updatePlayerPose(this.playerPosition, this.playerHeading);
+  }
+
+  updatePlayerPose(playerLocal: { x: number; z: number }, playerHeading: number): void {
+    this.playerPosition = { ...playerLocal };
+    this.playerHeading = playerHeading;
+    const nearest = this.instanceCells.reduce<CellSample | null>((best, cell) => {
+      if (!best) return cell;
+      const candidateDistance = Math.hypot(cell.gridX - playerLocal.x, cell.gridZ - playerLocal.z);
+      const bestDistance = Math.hypot(best.gridX - playerLocal.x, best.gridZ - playerLocal.z);
+      return candidateDistance < bestDistance ? cell : best;
+    }, null);
+    const ground = nearest?.terrain.height ?? 1;
+    if (this.playerMarker) {
+      this.playerMarker.position.set(playerLocal.x, ground + 0.72, playerLocal.z);
+      this.playerMarker.rotation.y = -playerHeading;
+      this.playerMarker.visible = !this.firstPerson;
+    }
+    if (this.firstPerson) {
+      this.camera.position.set(playerLocal.x, ground + 1.62, playerLocal.z);
+      const horizontal = Math.cos(this.lookPitch);
+      const direction = new Vector3(
+        Math.sin(playerHeading) * horizontal,
+        Math.sin(this.lookPitch),
+        Math.cos(playerHeading) * horizontal,
+      );
+      this.camera.lookAt(this.camera.position.clone().add(direction));
+      return;
+    }
+    this.controls.target.set(playerLocal.x, 1.2, playerLocal.z);
     this.controls.update();
+  }
+
+  actAtReticle(remove: boolean): boolean {
+    if (!this.baseMesh || !this.onCellAction) return false;
+    this.pointer.set(0, 0);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hit = this.raycaster.intersectObject(this.baseMesh, false)[0];
+    if (hit?.instanceId === undefined) return false;
+    const cell = this.instanceCells[hit.instanceId];
+    if (!cell) return false;
+    this.onCellAction(cell, remove);
+    return true;
   }
 
   private handlePointerDown = (event: PointerEvent): void => {
     this.pointerStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    if (this.firstPerson && event.pointerType === "mouse" && document.pointerLockElement !== this.renderer.domElement) {
+      void this.renderer.domElement.requestPointerLock();
+    }
+  };
+
+  private handlePointerMove = (event: PointerEvent): void => {
+    if (!this.firstPerson || event.pointerType === "mouse") return;
+    const start = this.pointerStart;
+    if (!start || start.id !== event.pointerId) return;
+    const deltaX = event.clientX - start.x;
+    const deltaY = event.clientY - start.y;
+    this.pointerStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    this.lookPitch = clampPitch(this.lookPitch - deltaY * 0.004);
+    this.onLookDelta?.(deltaX, deltaY);
+    this.updatePlayerPose(this.playerPosition, this.playerHeading);
+  };
+
+  private handleLockedMouseMove = (event: MouseEvent): void => {
+    if (!this.firstPerson || document.pointerLockElement !== this.renderer.domElement) return;
+    this.lookPitch = clampPitch(this.lookPitch - event.movementY * 0.0025);
+    this.onLookDelta?.(event.movementX, event.movementY);
+    this.updatePlayerPose(this.playerPosition, this.playerHeading);
   };
 
   private handlePointerUp = (event: PointerEvent): void => {
     const start = this.pointerStart;
     this.pointerStart = null;
+    if (this.firstPerson) return;
     if (!start || start.id !== event.pointerId || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return;
     if (!this.baseMesh || !this.onCellAction) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -367,6 +453,10 @@ export class VoxelView {
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   };
+}
+
+function clampPitch(value: number): number {
+  return Math.max(-1.2, Math.min(1.2, value));
 }
 
 export interface RasterUpdate {

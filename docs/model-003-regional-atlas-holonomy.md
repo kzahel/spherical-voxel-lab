@@ -154,7 +154,12 @@ Experiment 003 implements frozen region records, frame and phase transitions,
 loop composition, three seeding policies, and a stable owner-region house ID
 set. It is a wallpaper simulator beside the existing moving-raster experiment.
 
-It does not yet replace the procedural terrain and spherical-footprint edits in
-the voxel view. The next integration slice is to let exact-core display cells
-resolve to persistent regional cells and carry those IDs through ordinary
-movement and recentering.
+Experiment 004 now supplies that integration slice: voxel and raster display
+cells resolve through deterministic frozen owner regions, terrain samples use
+the resulting owner cells, edits persist as regional `BlockId`s, and the
+20-block house returns through the holonomy loop under owner relock. See
+`experiment-004-regional-placement-results.md`.
+
+The remaining presentation gap is to replace immediate owner relock with an
+explicit protected-core and annulus handoff, then measure its remesh and pop
+budget under arbitrary approaches and multiple observers.

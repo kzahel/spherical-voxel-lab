@@ -38,6 +38,22 @@ test("supports touch navigation, linked view switching, and placement on a phone
   expect(bodyWidth).toBeLessThanOrEqual(390);
   await expect(page.locator("#wallpaper-canvas")).toBeAttached();
   await expect(page.locator("#atlas-house")).toContainText("stable");
+
+  await page.getByRole("button", { name: "Fullscreen first person" }).tap();
+  await expect(page.locator("#voxel-panel")).toHaveClass(/first-person-active/);
+  await expect(page.locator("#first-person-hud")).toBeVisible();
+  await page.waitForTimeout(400);
+  const forward = page.getByRole("button", { name: "Move forward" });
+  const forwardBox = await forward.boundingBox();
+  expect(forwardBox).not.toBeNull();
+  await page.mouse.move(forwardBox!.x + forwardBox!.width / 2, forwardBox!.y + forwardBox!.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(750);
+  await page.mouse.up();
+  await expect.poll(async () => Number.parseFloat((await page.locator("#metric-path").textContent()) ?? "0"))
+    .toBeGreaterThan(2);
+  await page.getByRole("button", { name: "Exit first person" }).tap();
+  await expect(page.locator("#first-person-hud")).toBeHidden();
   expect(consoleErrors).toEqual([]);
   await context.close();
 });

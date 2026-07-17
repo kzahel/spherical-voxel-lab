@@ -18,12 +18,17 @@ import {
   mapSphereToLocal,
   rotateFrame,
   signedAngleAround,
-  tangentAxesAt,
   transportFrameToward,
   travelFrame,
   type ProjectionKind,
   type TangentFrame,
 } from "./math";
+import {
+  hashBlockIds,
+  persistentBlockId,
+  RegionalAtlasStore,
+  type MaterializedRegion,
+} from "./regional-world";
 import { GlobeView, RasterView, VoxelView, type RasterMode } from "./views";
 import { WallpaperView } from "./wallpaper-view";
 import {
@@ -51,6 +56,7 @@ interface Settings {
   projection: ProjectionKind;
   recenterMode: RecenterMode;
   framePolicy: FramePolicy;
+  regionSpan: number;
 }
 
 interface GreatCircleScript {
@@ -136,6 +142,10 @@ app.innerHTML = `
           <option value="16">Every chunk (16 m)</option>
         </select>
       </div>
+      <div class="control">
+        <label for="region-span">Owner region span <span id="region-span-value"></span></label>
+        <input id="region-span" type="range" min="4" max="24" step="1" value="8">
+      </div>
       <div class="control-actions">
         <button id="recenter-now">Recenter now</button>
         <button id="reset-player">Reset player</button>
@@ -166,6 +176,11 @@ app.innerHTML = `
         <button data-tool="remove">Remove</button>
         <button id="clear-features" class="danger">Clear blocks</button>
       </div>
+      <div class="control-actions experiment-row" aria-label="Regional identity experiment">
+        <button id="build-house">Build test house</button>
+        <button id="run-owner-return">House return loop</button>
+        <button id="enter-first-person" class="primary">Fullscreen first person</button>
+      </div>
     </section>
 
     <section class="metrics" aria-label="Live measurements">
@@ -178,6 +193,13 @@ app.innerHTML = `
       <div class="metric"><div class="metric-label">Feature images 0 / 1 / many</div><div class="metric-value" id="metric-feature-images"></div></div>
       <div class="metric"><div class="metric-label">Path length</div><div class="metric-value" id="metric-path"></div></div>
       <div class="metric"><div class="metric-label">Last closed-loop rotation</div><div class="metric-value" id="metric-holonomy"></div></div>
+    </section>
+
+    <section class="regional-status" aria-label="Persistent regional cell status">
+      <div><span>Current owner</span><strong id="regional-owner">—</strong></div>
+      <div><span>Selected BlockId</span><strong id="regional-block">—</strong></div>
+      <div><span>Stored / materialized</span><strong id="regional-stored">0 / 0</strong></div>
+      <div><span>Last owner return</span><strong id="regional-return">not run</strong></div>
     </section>
 
     <nav class="mobile-view-nav" aria-label="Choose linked view">
@@ -193,7 +215,31 @@ app.innerHTML = `
       </article>
       <article class="panel" id="voxel-panel">
         <div class="panel-heading"><h2>Local voxel bubble</h2><span class="hint">all cubes remain square · click terrain to act</span></div>
-        <div class="viewport" id="voxel-view"><span class="viewport-label">dim cells are outside configured vision</span></div>
+        <div class="viewport" id="voxel-view">
+          <span class="viewport-label">dim cells are outside configured vision</span>
+          <div class="first-person-hud" id="first-person-hud" hidden>
+            <div class="first-person-topbar">
+              <span id="first-person-location">owner —</span>
+              <button id="exit-first-person">Exit first person</button>
+            </div>
+            <div class="crosshair" aria-hidden="true"></div>
+            <div class="first-person-help">WASD to move · mouse/touch drag to look · tap and hold controls</div>
+            <div class="first-person-controls" aria-label="First person touch controls">
+              <div class="first-person-move">
+                <button data-fp-action="forward" aria-label="Move forward">▲</button>
+                <button data-fp-action="left" aria-label="Strafe left">◀</button>
+                <button data-fp-action="back" aria-label="Move backward">▼</button>
+                <button data-fp-action="right" aria-label="Strafe right">▶</button>
+              </div>
+              <div class="first-person-actions">
+                <button data-fp-action="turn-left">Turn left</button>
+                <button id="first-person-place" class="primary">Place</button>
+                <button id="first-person-remove">Remove</button>
+                <button data-fp-action="turn-right">Turn right</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </article>
       <article class="panel" id="raster-panel">
         <div class="panel-heading"><h2>Raster correspondence</h2><span class="hint">white = view · cyan = protected</span></div>
@@ -265,6 +311,7 @@ const settings: Settings = {
   projection: "exponential",
   recenterMode: "threshold",
   framePolicy: "geographic",
+  regionSpan: 8,
 };
 
 const initialFrame = makeFrame(new Vector3(1, 0, 0), new Vector3(0, 0, 1));
@@ -275,6 +322,10 @@ let playerLocal = { x: 0, z: 0 };
 let selected: CellSample | null = null;
 let features: PlacedFeature[] = [];
 let nextFeatureId = 1;
+let regionalAtlas = new RegionalAtlasStore(settings.radius, settings.regionSpan);
+let lastReturnResult = "not run";
+let returnCheck: { blockIds: string[]; hash: string; regionId: string } | null = null;
+let ownerReturnPending = false;
 let path: Vector3[] = [player.anchor.clone()];
 let pathLength = 0;
 let tool: ToolMode = "place";
@@ -290,6 +341,12 @@ let scriptTimer: number | null = null;
 let atlasPolicy: RegionSeedPolicy = "parent";
 let atlasRegionsPerLeg = 8;
 let wallpaperResults: WallpaperResult[] = [];
+let firstPersonActive = false;
+let nativeFullscreenEntered = false;
+let firstPersonFrame: number | null = null;
+let firstPersonPreviousTime = 0;
+let pendingLookYaw = 0;
+const heldFirstPersonActions = new Set<string>();
 
 const globe = new GlobeView(element("#globe-view"));
 const voxel = new VoxelView(element("#voxel-view"));
@@ -297,6 +354,9 @@ const raster = new RasterView(element<HTMLCanvasElement>("#raster-canvas"));
 const wallpaper = new WallpaperView(element<HTMLCanvasElement>("#wallpaper-canvas"));
 voxel.onCellAction = (cell, remove) => actOnCell(cell, remove);
 raster.onCellAction = (cell, remove) => actOnCell(cell, remove);
+voxel.onLookDelta = (deltaX) => {
+  pendingLookYaw -= deltaX * 0.0025;
+};
 
 if (window.matchMedia("(max-width: 760px)").matches) {
   element<HTMLDetailsElement>("#settings-panel").open = false;
@@ -310,6 +370,7 @@ function rasterize(
   drift = lastDrift,
   stateChangedOffsets = new Set<string>(),
 ): void {
+  const selectedColumnId = selected?.owner.columnId ?? null;
   const playerPhysical = mapSphereToLocal(chart, player.anchor, settings.radius, settings.projection);
   playerLocal = { x: playerPhysical.x / settings.sampleSpacing, z: playerPhysical.z / settings.sampleSpacing };
   const result: CellSample[] = [];
@@ -325,6 +386,7 @@ function rasterize(
         mapLocalToSphere(chart, physicalX + halfSpacing, physicalZ + halfSpacing, settings.radius, settings.projection),
         mapLocalToSphere(chart, physicalX - halfSpacing, physicalZ + halfSpacing, settings.radius, settings.projection),
       ];
+      const owner = regionalAtlas.resolve(direction);
       const offsetX = x - Math.round(playerLocal.x);
       const offsetZ = z - Math.round(playerLocal.z);
       const key = offsetKey(offsetX, offsetZ);
@@ -335,9 +397,10 @@ function rasterize(
         direction,
         corners,
         areaRatio: cellAreaRatio(corners, settings.radius) / (settings.sampleSpacing * settings.sampleSpacing),
-        terrain: terrainAt(direction),
+        terrain: terrainAt(owner.center),
+        owner,
         feature: featureAt(direction, features, settings.radius),
-        canonicalFace: canonicalFace(direction),
+        canonicalFace: canonicalFace(owner.center),
         changed: driftSample?.discreteChanged ?? false,
         stateChanged: stateChangedOffsets.has(key),
         drift: driftSample?.drift ?? 0,
@@ -346,11 +409,11 @@ function rasterize(
     }
   }
   cells = result;
-  if (selected) selected = cells.find((cell) => cell.gridX === selected!.gridX && cell.gridZ === selected!.gridZ) ?? null;
+  if (selectedColumnId) selected = cells.find((cell) => cell.owner.columnId === selectedColumnId) ?? null;
 }
 
 function cellStateSignature(cell: CellSample): string {
-  return `${cell.terrain.material}:${cell.terrain.height}:${cell.feature?.id ?? 0}`;
+  return `${cell.owner.columnId}:${cell.terrain.material}:${cell.terrain.height}:${cell.feature?.blockId ?? "none"}`;
 }
 
 function visibleSnapshot(): Map<string, string> {
@@ -365,6 +428,8 @@ function visibleSnapshot(): Map<string, string> {
 }
 
 function candidateChart(): TangentFrame {
+  const nearbyOwner = nearbyEditedRegion();
+  if (nearbyOwner) return cloneFrame(nearbyOwner.frame);
   if (settings.framePolicy === "geographic") {
     return makeFrame(player.anchor, new Vector3(0, 0, 1));
   }
@@ -372,6 +437,26 @@ function candidateChart(): TangentFrame {
     return transportFrameToward(chart, player.anchor, Math.PI);
   }
   return cloneFrame(player);
+}
+
+function nearbyEditedRegion(): MaterializedRegion | null {
+  const relockDistance = (settings.protectedRadius + 1.5) * settings.sampleSpacing;
+  let nearest: { region: MaterializedRegion; distance: number } | null = null;
+  const distanceByRegion = new Map<string, number>();
+  for (const feature of features) {
+    const distance = angularDistance(feature.center, player.anchor) * settings.radius;
+    distanceByRegion.set(feature.regionId, Math.min(distanceByRegion.get(feature.regionId) ?? Infinity, distance));
+  }
+  for (const [regionId, distance] of distanceByRegion) {
+    if (distance <= relockDistance && (!nearest || distance < nearest.distance)) {
+      nearest = { region: regionalAtlas.region(regionId), distance };
+    }
+  }
+  return nearest?.region ?? null;
+}
+
+function relockToRegion(regionId: string): void {
+  chart = cloneFrame(regionalAtlas.region(regionId).frame);
 }
 
 function recenter(): void {
@@ -409,6 +494,11 @@ function recenter(): void {
 }
 
 function maybeRecenter(): void {
+  const nearbyOwner = nearbyEditedRegion();
+  if (nearbyOwner && angularDistance(chart.anchor, nearbyOwner.anchor) * settings.radius > 1e-5) {
+    recenter();
+    return;
+  }
   const distance = angularDistance(chart.anchor, player.anchor) * settings.radius;
   if (settings.recenterMode === "every-step") recenter();
   else if (settings.recenterMode === "threshold" && distance >= settings.threshold * settings.sampleSpacing) recenter();
@@ -432,6 +522,103 @@ function turn(angle: number): void {
   render();
 }
 
+function firstPersonActionForKey(key: string): string | null {
+  const actions: Record<string, string> = {
+    w: "forward",
+    s: "back",
+    a: "left",
+    d: "right",
+    q: "turn-left",
+    e: "turn-right",
+    arrowleft: "turn-left",
+    arrowright: "turn-right",
+  };
+  return actions[key] ?? null;
+}
+
+function enterFirstPerson(): void {
+  if (firstPersonActive) return;
+  stopScript(false);
+  firstPersonActive = true;
+  firstPersonPreviousTime = performance.now();
+  element("#voxel-panel").classList.add("first-person-active");
+  document.body.classList.add("first-person-open");
+  element<HTMLDivElement>("#first-person-hud").hidden = false;
+  voxel.setFirstPerson(true);
+  render();
+  const panel = element<HTMLElement>("#voxel-panel");
+  if (panel.requestFullscreen) {
+    void panel.requestFullscreen().then(() => {
+      nativeFullscreenEntered = true;
+    }).catch(() => {
+      nativeFullscreenEntered = false;
+    });
+  }
+  firstPersonFrame = requestAnimationFrame(tickFirstPerson);
+}
+
+function exitFirstPerson(requestNativeExit = true): void {
+  if (!firstPersonActive) return;
+  firstPersonActive = false;
+  heldFirstPersonActions.clear();
+  pendingLookYaw = 0;
+  if (firstPersonFrame !== null) cancelAnimationFrame(firstPersonFrame);
+  firstPersonFrame = null;
+  element("#voxel-panel").classList.remove("first-person-active");
+  document.body.classList.remove("first-person-open");
+  element<HTMLDivElement>("#first-person-hud").hidden = true;
+  voxel.setFirstPerson(false);
+  if (requestNativeExit && document.fullscreenElement) void document.exitFullscreen();
+  nativeFullscreenEntered = false;
+  render();
+}
+
+function tickFirstPerson(timestamp: number): void {
+  if (!firstPersonActive) return;
+  const elapsed = Math.min(0.05, Math.max(0, (timestamp - firstPersonPreviousTime) / 1000));
+  firstPersonPreviousTime = timestamp;
+  const keyboardTurn = (heldFirstPersonActions.has("turn-right") ? 1 : 0)
+    - (heldFirstPersonActions.has("turn-left") ? 1 : 0);
+  const yaw = keyboardTurn * elapsed * 1.8 + pendingLookYaw;
+  pendingLookYaw = 0;
+  if (yaw !== 0) player = rotateFrame(player, yaw);
+
+  let localX = (heldFirstPersonActions.has("right") ? 1 : 0) - (heldFirstPersonActions.has("left") ? 1 : 0);
+  let localZ = (heldFirstPersonActions.has("forward") ? 1 : 0) - (heldFirstPersonActions.has("back") ? 1 : 0);
+  const magnitude = Math.hypot(localX, localZ);
+  let traveled = 0;
+  if (magnitude > 0 && elapsed > 0) {
+    localX /= magnitude;
+    localZ /= magnitude;
+    traveled = elapsed * 4;
+    player = travelFrame(player, localX * traveled, localZ * traveled, settings.radius);
+    pathLength += traveled;
+    const lastPoint = path[path.length - 1];
+    if (!lastPoint || angularDistance(lastPoint, player.anchor) * settings.radius >= 0.2) path.push(player.anchor.clone());
+  }
+
+  const playerPhysical = mapSphereToLocal(chart, player.anchor, settings.radius, settings.projection);
+  playerLocal = { x: playerPhysical.x / settings.sampleSpacing, z: playerPhysical.z / settings.sampleSpacing };
+  const chartDistance = angularDistance(chart.anchor, player.anchor) * settings.radius;
+  const owner = nearbyEditedRegion();
+  const ownerNeedsRelock = owner !== null
+    && angularDistance(chart.anchor, owner.anchor) * settings.radius > 1e-5;
+  const recenterDistance = settings.recenterMode === "every-step"
+    ? 0.5
+    : settings.recenterMode === "manual"
+      ? Math.max(1, (settings.patchRadius - settings.viewRadius) * settings.sampleSpacing)
+      : settings.threshold * settings.sampleSpacing;
+  if (ownerNeedsRelock || (traveled > 0 && chartDistance >= recenterDistance)) {
+    recenter();
+    render();
+  } else {
+    voxel.updatePlayerPose(playerLocal, playerHeadingInChart());
+    setText("#metric-path", formatBlocks(pathLength));
+    updateRegionalStatus();
+  }
+  firstPersonFrame = requestAnimationFrame(tickFirstPerson);
+}
+
 function playerHeadingInChart(): number {
   const east = chart.east.dot(player.north);
   const north = chart.north.dot(player.north);
@@ -442,21 +629,8 @@ function actOnCell(cell: CellSample, forceRemove: boolean): void {
   selected = cell;
   const effectiveTool: ToolMode = forceRemove ? "remove" : tool;
   if (effectiveTool === "place") {
-    const axes = tangentAxesAt(
-      chart,
-      cell.gridX * settings.sampleSpacing,
-      cell.gridZ * settings.sampleSpacing,
-      settings.radius,
-      settings.projection,
-    );
-    features.push({
-      id: nextFeatureId,
-      center: axes.center,
-      xAxis: axes.xAxis,
-      zAxis: axes.zAxis,
-      color: featureColor(nextFeatureId),
-    });
-    nextFeatureId += 1;
+    placeRegionalBlock(cell.owner, cell.terrain.height);
+    relockToRegion(cell.owner.regionId);
   } else if (effectiveTool === "remove") {
     const direct = cell.feature;
     let target = direct;
@@ -469,8 +643,70 @@ function actOnCell(cell: CellSample, forceRemove: boolean): void {
     if (target) features = features.filter((feature) => feature.id !== target!.id);
   }
   rasterize();
-  selected = cells.find((candidate) => candidate.gridX === cell.gridX && candidate.gridZ === cell.gridZ) ?? null;
+  selected = cells.find((candidate) => candidate.owner.columnId === cell.owner.columnId) ?? null;
   render();
+}
+
+function placeRegionalBlock(owner: CellSample["owner"], localY: number): PlacedFeature {
+  const blockId = persistentBlockId(owner, localY);
+  const existing = features.find((feature) => feature.blockId === blockId);
+  if (existing) return existing;
+  const feature: PlacedFeature = {
+    id: nextFeatureId,
+    blockId,
+    regionId: owner.regionId,
+    localX: owner.localX,
+    localY: Math.round(localY),
+    localZ: owner.localZ,
+    center: owner.center.clone(),
+    xAxis: owner.xAxis.clone(),
+    zAxis: owner.zAxis.clone(),
+    color: featureColor(nextFeatureId),
+  };
+  nextFeatureId += 1;
+  features.push(feature);
+  return feature;
+}
+
+function buildTestHouse(): void {
+  stopScript(false);
+  const home = regionalAtlas.resolve(player.anchor);
+  const blockIds: string[] = [];
+  const houseColor = featureColor(nextFeatureId);
+  const owners: CellSample["owner"][] = [];
+  for (let z = -2; z <= 2; z += 1) {
+    for (let x = -3; x <= 3; x += 1) {
+      if (Math.abs(x) !== 3 && Math.abs(z) !== 2) continue;
+      owners.push(regionalAtlas.cell(home.regionId, home.localX + x, home.localZ + z));
+    }
+  }
+  const houseY = owners.reduce((maximum, owner) => Math.max(maximum, terrainAt(owner.center).height), 1);
+  for (const owner of owners) {
+    const feature = placeRegionalBlock(owner, houseY);
+    feature.color.copy(houseColor);
+    blockIds.push(feature.blockId);
+  }
+  returnCheck = { blockIds, hash: hashBlockIds(blockIds), regionId: home.regionId };
+  lastReturnResult = `ready · ${blockIds.length} IDs`;
+  relockToRegion(home.regionId);
+  clearTransitionDiagnostics();
+  rasterize();
+  render();
+}
+
+function finalizeOwnerReturn(): void {
+  if (!returnCheck) return;
+  relockToRegion(returnCheck.regionId);
+  rasterize();
+  const survivingIds = returnCheck.blockIds.filter((blockId) => features.some((feature) => feature.blockId === blockId));
+  const visibleIds = new Set(
+    cells
+      .map((cell) => cell.feature?.blockId)
+      .filter((blockId): blockId is string => blockId !== undefined && returnCheck!.blockIds.includes(blockId)),
+  );
+  const stable = survivingIds.length === returnCheck.blockIds.length
+    && hashBlockIds(survivingIds) === returnCheck.hash;
+  lastReturnResult = `${stable ? "stable" : "changed"} · ${visibleIds.size}/${returnCheck.blockIds.length} visible · ${returnCheck.hash}`;
 }
 
 function render(): void {
@@ -504,6 +740,7 @@ function render(): void {
   });
   updateMetrics();
   updateSelectionDetail();
+  updateRegionalStatus();
 }
 
 function updateMetrics(): void {
@@ -585,7 +822,20 @@ function updateSelectionDetail(): void {
   }
   const latitude = Math.asin(clamp(selected.direction.z, -1, 1)) * 180 / Math.PI;
   const longitude = Math.atan2(selected.direction.y, selected.direction.x) * 180 / Math.PI;
-  detail.textContent = `Cell (${selected.gridX}, ${selected.gridZ}) · drift ${formatVoxelDrift(selected.drift)} vox · ${selected.changed ? "integer flip" : "same integer cell"} · ${selected.stateChanged ? "mesh column changed" : "same mesh column"} · ${selected.protected ? "protected" : "outside core"} · ${latitude.toFixed(1)}° lat, ${longitude.toFixed(1)}° lon · feature ${selected.feature?.id ?? "none"}`;
+  const identity = selected.feature?.blockId ?? `${selected.owner.columnId}:y${selected.terrain.height}`;
+  detail.textContent = `Display (${selected.gridX}, ${selected.gridZ}) → ${identity} · owner local (${selected.owner.localX}, ${selected.owner.localZ}) · drift ${formatVoxelDrift(selected.drift)} vox · ${selected.changed ? "integer flip" : "same integer cell"} · ${selected.protected ? "protected" : "outside core"} · ${latitude.toFixed(1)}° lat, ${longitude.toFixed(1)}° lon`;
+}
+
+function updateRegionalStatus(): void {
+  const current = regionalAtlas.resolve(player.anchor);
+  const selectedIdentity = selected
+    ? selected.feature?.blockId ?? persistentBlockId(selected.owner, selected.terrain.height)
+    : "—";
+  setText("#regional-owner", `${current.regionId} · (${current.localX}, ${current.localZ})`);
+  setText("#regional-block", selectedIdentity);
+  setText("#regional-stored", `${features.length} / ${regionalAtlas.materializedRegionCount}`);
+  setText("#regional-return", lastReturnResult);
+  setText("#first-person-location", `${current.regionId} · ${features.length} stored`);
 }
 
 function setText(selector: string, value: string): void {
@@ -625,6 +875,16 @@ function syncSettingsLabels(): void {
   setText("#patch-radius-value", `${settings.patchRadius}`);
   setText("#protected-radius-value", `${settings.protectedRadius}`);
   setText("#threshold-value", `${settings.threshold}`);
+  setText("#region-span-value", `${settings.regionSpan} blocks`);
+}
+
+function rebuildRegionalSubstrate(reason: string): void {
+  regionalAtlas = new RegionalAtlasStore(settings.radius, settings.regionSpan);
+  features = [];
+  nextFeatureId = 1;
+  selected = null;
+  returnCheck = null;
+  lastReturnResult = `reset · ${reason}`;
 }
 
 function clearTransitionDiagnostics(): void {
@@ -644,7 +904,11 @@ function resetPlayer(clearFeatures = false): void {
   loopRotation = null;
   clearTransitionDiagnostics();
   selected = null;
-  if (clearFeatures) features = [];
+  if (clearFeatures) {
+    features = [];
+    returnCheck = null;
+    lastReturnResult = "cleared";
+  }
   rasterize();
   render();
 }
@@ -656,8 +920,9 @@ function startGreatCircle(): void {
   ensureScriptTimer();
 }
 
-function startTriangle(): void {
+function startTriangle(checkOwnerReturn = false): void {
   stopScript(false);
+  ownerReturnPending = checkOwnerReturn;
   const start = cloneFrame(player);
   script = {
     kind: "triangle",
@@ -712,6 +977,8 @@ function finishScript(start: TangentFrame): void {
   loopRotation = angularDistance(player.anchor, start.anchor) < 1e-5
     ? signedAngleAround(start.anchor, start.north, player.north)
     : null;
+  if (ownerReturnPending) finalizeOwnerReturn();
+  ownerReturnPending = false;
   stopScript(false);
 }
 
@@ -719,6 +986,7 @@ function stopScript(clearResult = false): void {
   script = null;
   if (scriptTimer !== null) window.clearInterval(scriptTimer);
   scriptTimer = null;
+  ownerReturnPending = false;
   if (clearResult) loopRotation = null;
 }
 
@@ -751,6 +1019,7 @@ bindRange("#threshold", "threshold");
 element<HTMLInputElement>("#planet-radius").value = String(sliderFromRadius(settings.radius));
 element<HTMLInputElement>("#planet-radius").addEventListener("input", (event) => {
   settings.radius = radiusFromSlider(Number((event.target as HTMLInputElement).value));
+  rebuildRegionalSubstrate("planet radius changed");
   chart = candidateChart();
   clearTransitionDiagnostics();
   rasterize();
@@ -781,6 +1050,15 @@ element<HTMLSelectElement>("#sample-spacing").addEventListener("change", (event)
   rasterize();
   render();
 });
+element<HTMLInputElement>("#region-span").addEventListener("input", (event) => {
+  settings.regionSpan = Number((event.target as HTMLInputElement).value);
+  rebuildRegionalSubstrate("region span changed");
+  chart = candidateChart();
+  clearTransitionDiagnostics();
+  rasterize();
+  syncSettingsLabels();
+  render();
+});
 element<HTMLSelectElement>("#atlas-policy").addEventListener("change", (event) => {
   atlasPolicy = (event.target as HTMLSelectElement).value as RegionSeedPolicy;
   refreshWallpaper();
@@ -794,10 +1072,49 @@ element<HTMLInputElement>("#atlas-regions").addEventListener("input", (event) =>
 element("#recenter-now").addEventListener("click", () => { recenter(); render(); });
 element("#reset-player").addEventListener("click", () => resetPlayer(false));
 element("#clear-path").addEventListener("click", () => { path = [player.anchor.clone()]; pathLength = 0; loopRotation = null; render(); });
-element("#clear-features").addEventListener("click", () => { features = []; rasterize(); render(); });
+element("#clear-features").addEventListener("click", () => {
+  features = [];
+  returnCheck = null;
+  lastReturnResult = "cleared";
+  rasterize();
+  render();
+});
 element("#run-great-circle").addEventListener("click", startGreatCircle);
-element("#run-triangle").addEventListener("click", startTriangle);
+element("#run-triangle").addEventListener("click", () => startTriangle(false));
+element("#build-house").addEventListener("click", buildTestHouse);
+element("#run-owner-return").addEventListener("click", () => {
+  if (!returnCheck) buildTestHouse();
+  startTriangle(true);
+});
+element("#enter-first-person").addEventListener("click", enterFirstPerson);
+element("#exit-first-person").addEventListener("click", () => exitFirstPerson());
+element("#first-person-place").addEventListener("click", () => {
+  const previousTool = tool;
+  tool = "place";
+  voxel.actAtReticle(false);
+  tool = previousTool;
+});
+element("#first-person-remove").addEventListener("click", () => voxel.actAtReticle(true));
 element("#stop-script").addEventListener("click", () => stopScript(false));
+
+document.querySelectorAll<HTMLButtonElement>("[data-fp-action]").forEach((button) => {
+  const action = button.dataset.fpAction;
+  if (!action) return;
+  const release = () => heldFirstPersonActions.delete(action);
+  button.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    heldFirstPersonActions.add(action);
+    try {
+      button.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic test events and older touch browsers may not expose an
+      // active pointer capture even though press-and-hold state still works.
+    }
+  });
+  button.addEventListener("pointerup", release);
+  button.addEventListener("pointercancel", release);
+  button.addEventListener("lostpointercapture", release);
+});
 
 document.querySelectorAll<HTMLButtonElement>("[data-move]").forEach((button) => {
   button.addEventListener("click", () => {
@@ -842,6 +1159,18 @@ document.querySelectorAll<HTMLButtonElement>("[data-view-target]").forEach((butt
 window.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
   const key = event.key.toLowerCase();
+  if (firstPersonActive) {
+    if (key === "escape") {
+      event.preventDefault();
+      exitFirstPerson();
+      return;
+    }
+    const action = firstPersonActionForKey(key);
+    if (!action) return;
+    event.preventDefault();
+    heldFirstPersonActions.add(action);
+    return;
+  }
   if (!["w", "a", "s", "d", "q", "e"].includes(key)) return;
   event.preventDefault();
   if (key === "w") move(0, 1);
@@ -850,6 +1179,15 @@ window.addEventListener("keydown", (event) => {
   else if (key === "d") move(1, 0);
   else if (key === "q") turn(-Math.PI / 12);
   else if (key === "e") turn(Math.PI / 12);
+});
+
+window.addEventListener("keyup", (event) => {
+  const action = firstPersonActionForKey(event.key.toLowerCase());
+  if (action) heldFirstPersonActions.delete(action);
+});
+
+document.addEventListener("fullscreenchange", () => {
+  if (nativeFullscreenEntered && !document.fullscreenElement) exitFirstPerson(false);
 });
 
 syncSettingsLabels();
