@@ -44,6 +44,19 @@ test("supports touch navigation, linked view switching, and placement on a phone
   await expect(page.locator("#first-person-hud")).toBeVisible();
   await page.waitForTimeout(400);
   const forward = page.getByRole("button", { name: "Move forward" });
+  const left = page.getByRole("button", { name: "Strafe left" });
+  const back = page.getByRole("button", { name: "Move backward" });
+  const right = page.getByRole("button", { name: "Strafe right" });
+  const [forwardLayout, leftLayout, backLayout, rightLayout] = await Promise.all([
+    forward.boundingBox(), left.boundingBox(), back.boundingBox(), right.boundingBox(),
+  ]);
+  expect(forwardLayout).not.toBeNull();
+  expect(leftLayout).not.toBeNull();
+  expect(backLayout).not.toBeNull();
+  expect(rightLayout).not.toBeNull();
+  expect(forwardLayout!.y).toBeLessThan(leftLayout!.y);
+  expect(leftLayout!.x).toBeLessThan(backLayout!.x);
+  expect(backLayout!.x).toBeLessThan(rightLayout!.x);
   const forwardBox = await forward.boundingBox();
   expect(forwardBox).not.toBeNull();
   await page.mouse.move(forwardBox!.x + forwardBox!.width / 2, forwardBox!.y + forwardBox!.height / 2);

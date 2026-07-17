@@ -227,7 +227,7 @@ export class VoxelView {
   private playerPosition = { x: 0, z: 0 };
   private playerHeading = 0;
   private firstPerson = false;
-  private lookPitch = -0.18;
+  private lookPitch = -0.32;
   onCellAction: ((cell: CellSample, remove: boolean) => void) | null = null;
   onLookDelta: ((deltaX: number, deltaY: number) => void) | null = null;
 
@@ -450,7 +450,14 @@ export class VoxelView {
 
   private animate = (): void => {
     requestAnimationFrame(this.animate);
-    this.controls.update();
+    // OrbitControls.update() mutates the camera even while input is disabled.
+    // Calling it in first person forces the view back toward the old orbit
+    // target, which feels exactly like a broken orbit camera.
+    if (!this.firstPerson) this.controls.update();
+    const forward = this.camera.getWorldDirection(new Vector3());
+    this.renderer.domElement.dataset.cameraForward = [forward.x, forward.y, forward.z]
+      .map((value) => value.toFixed(5))
+      .join(",");
     this.renderer.render(this.scene, this.camera);
   };
 }

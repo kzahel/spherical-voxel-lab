@@ -99,9 +99,25 @@ test("supports immersive continuous first-person movement", async ({ page }) => 
   await expect(page.locator("#voxel-panel")).toHaveClass(/first-person-active/);
   await expect(page.locator("#first-person-hud")).toBeVisible();
   await page.waitForTimeout(400);
+  const canvas = page.locator("#voxel-view canvas");
+  const initialForward = await canvas.getAttribute("data-camera-forward");
+  expect(initialForward).not.toBeNull();
+  const initialDirection = initialForward!.split(",").map(Number);
+  expect(Math.abs(initialDirection[0]!)).toBeLessThan(0.15);
+  expect(initialDirection[1]!).toBeGreaterThan(-0.4);
+  expect(initialDirection[2]!).toBeGreaterThan(0.85);
+
   await page.locator("#first-person-place").click();
   await expect(page.locator("#regional-stored")).toHaveText(/^1 \/ /);
   await page.waitForTimeout(350);
+
+  await page.keyboard.down("e");
+  await page.waitForTimeout(750);
+  await page.keyboard.up("e");
+  await expect.poll(async () => {
+    const forward = (await canvas.getAttribute("data-camera-forward"))?.split(",").map(Number);
+    return forward?.[0] ?? 0;
+  }).toBeGreaterThan(0.03);
 
   await page.keyboard.down("w");
   await page.waitForTimeout(900);

@@ -94,6 +94,12 @@ player, chart, cells, and regional store:
 - reticle placement and removal;
 - browser fullscreen when available, with a fixed-screen fallback on mobile.
 
+The first-person camera is exclusively player-owned while the mode is active:
+the orbit controller neither processes input nor updates the camera. Forward
+movement follows the horizontal reticle heading, right-turn input rotates the
+view toward chart east, and the touch movement buttons use a conventional
+three-column directional pad.
+
 Turning and sub-threshold movement update only the camera and player pose.
 Terrain instances are rebuilt when the chart actually recenters or world state
 changes, not on every animation frame. This makes the remeshing cadence visible

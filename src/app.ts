@@ -575,11 +575,15 @@ function exitFirstPerson(requestNativeExit = true): void {
 
 function tickFirstPerson(timestamp: number): void {
   if (!firstPersonActive) return;
-  const elapsed = Math.min(0.05, Math.max(0, (timestamp - firstPersonPreviousTime) / 1000));
+  // Preserve control speed on slower phones and during a fullscreen transition
+  // without allowing a backgrounded tab to produce a multi-block jump.
+  const elapsed = Math.min(0.15, Math.max(0, (timestamp - firstPersonPreviousTime) / 1000));
   firstPersonPreviousTime = timestamp;
   const keyboardTurn = (heldFirstPersonActions.has("turn-right") ? 1 : 0)
     - (heldFirstPersonActions.has("turn-left") ? 1 : 0);
-  const yaw = keyboardTurn * elapsed * 1.8 + pendingLookYaw;
+  // rotateFrame's positive rotation produces a negative chart heading at the
+  // default frame, so right-turn input must use the negative angle.
+  const yaw = -keyboardTurn * elapsed * 1.8 + pendingLookYaw;
   pendingLookYaw = 0;
   if (yaw !== 0) player = rotateFrame(player, yaw);
 
